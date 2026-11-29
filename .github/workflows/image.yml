@@ -30,6 +30,8 @@ jobs:
   image:
     needs: checks
     runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -49,7 +51,11 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/rouzax/tunebox
-          # :latest follows main only, so a tag build never moves it.
+          # :latest follows main only, so a tag build never moves it. The
+          # default flavor (latest=auto) adds :latest to every semver build
+          # whatever the tag rules say.
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
@@ -68,3 +74,56 @@ jobs:
           subject-name: ghcr.io/rouzax/tunebox
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+
+  # The weekly build of main is also a patch release when what goes into the
+  # image (the .dockerignore allowlist) changed since the last release tag:
+  # Dependabot's merges get a version without anyone tagging by hand. CI,
+  # docs and dev-tool bumps do not. Otherwise this build, the same code as
+  # that release with fresh Alpine packages, takes over the release's own
+  # image tags, so a host pinned to a version still gets the fixes. A tag
+  # made with GITHUB_TOKEN starts no workflow, so the image just built gets
+  # the version tags here, by digest, instead of being built again.
+  release:
+    needs: image
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v*.*.*' HEAD)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          if git diff --quiet "$last" HEAD -- tunebox web web_admin tunebox.example.toml Dockerfile \
+              ':(exclude)web/tests' ':(exclude)web/package.json'; then
+            echo "No image changes since $last: its image tags move to this build."
+            echo "version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$major.$minor.$((patch + 1))" >> "$GITHUB_OUTPUT"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "series=$major.$minor" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Image tags first: a release must never name an image that is not there.
+      - run: |
+          docker buildx imagetools create \
+            -t "ghcr.io/rouzax/tunebox:$VERSION" -t "ghcr.io/rouzax/tunebox:$SERIES" \
+            "ghcr.io/rouzax/tunebox@$DIGEST"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SERIES: ${{ steps.version.outputs.series }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+      - if: steps.version.outputs.new
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "tunebox $VERSION" --generate-notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
