@@ -30,6 +30,8 @@ jobs:
   image:
     needs: checks
     runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -72,3 +74,49 @@ jobs:
           subject-name: ghcr.io/rouzax/tunebox
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+
+  # The weekly build of main is also a patch release when main has moved
+  # since the last release tag: Dependabot's merges (and anything else not
+  # yet released) get a version without anyone tagging by hand. A tag made
+  # with GITHUB_TOKEN starts no workflow, so the image just built gets the
+  # version tags here, by digest, instead of being built again.
+  release:
+    needs: image
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: |
+          if [ -n "$(git tag --points-at HEAD --list 'v*.*.*')" ]; then
+            echo "main is already released"
+            exit 0
+          fi
+          last=$(git describe --tags --abbrev=0 --match 'v*.*.*' HEAD)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          echo "version=$major.$minor.$((patch + 1))" >> "$GITHUB_OUTPUT"
+          echo "series=$major.$minor" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.version.outputs.version
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Image tags first: a release must never name an image that is not there.
+      - if: steps.version.outputs.version
+        run: |
+          docker buildx imagetools create \
+            -t "ghcr.io/rouzax/tunebox:$VERSION" -t "ghcr.io/rouzax/tunebox:$SERIES" \
+            "ghcr.io/rouzax/tunebox@$DIGEST"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "tunebox $VERSION" --generate-notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SERIES: ${{ steps.version.outputs.series }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
