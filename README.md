@@ -124,6 +124,11 @@ You need:
 Docker downloads the image `ghcr.io/rouzax/tunebox:latest` and starts it in
 the background. It restarts automatically after a reboot.
 
+`:latest` follows the main branch. To stay on a release instead, put its
+version in `compose.yaml`, for example `ghcr.io/rouzax/tunebox:1.0.0` (that
+exact release) or `ghcr.io/rouzax/tunebox:1.0` (the newest 1.0.x). The
+releases are listed on the project's GitHub Releases page.
+
 ## Check that it works
 
 Open the status page, `http://127.0.0.1:8080/status.html`, in a browser on
