@@ -127,10 +127,12 @@ the background. It restarts automatically after a reboot.
 `:latest` follows the main branch. To stay on a release instead, put its
 version in `compose.yaml`, for example `ghcr.io/rouzax/tunebox:1.0.0` (that
 exact release) or `ghcr.io/rouzax/tunebox:1.0` (the newest 1.0.x). The
-releases are listed on the project's GitHub Releases page. When main has
-changed since the last release, for example through dependency updates, the
-weekly build on Saturday evening (UTC) publishes it as the next patch
-release (1.0.0 is followed by 1.0.1).
+releases are listed on the project's GitHub Releases page. When the
+player or server has changed since the last release, for example through a
+base image update, the weekly build on Saturday evening (UTC) publishes it as
+the next patch release (1.0.0 is followed by 1.0.1). In other weeks that
+build refreshes the last release's image with the newest Alpine security
+fixes, under the same version.
 
 ## Check that it works
 
