@@ -13,6 +13,9 @@
     background:    var(--car-card);
     box-shadow:    0 -.4rem 1.2rem rgba(0, 0, 0, .12);
     text-align:    left;
+    /* Over the cover (10) and its glow (9): stacked, the glow reaches
+       below the cover and would smear across the card's top. */
+    z-index:       11;
     transition:    transform 450ms cubic-bezier(.2, .8, .2, 1), opacity 450ms ease;
 }
 
@@ -513,6 +516,25 @@
 
 .tunebox .container .page {
     height: 100%;
+}
+
+/* Stacked, the cover reaches the top of the page, and the page and the
+   container would cut its glow off in a hard line under the station
+   header. Only the sides need clipping (the pages slide sideways), so the
+   glow runs on up behind the header, which sits on a higher layer.
+   overflow-x: clip, unlike hidden, leaves overflow-y visible; without
+   clip support the cut stays. A page that is no scroll container would
+   widen to its longest line, hence min-width. */
+@supports (overflow-x: clip) {
+    .tunebox .container,
+    .tunebox[data-layout="stacked"] .page.main {
+        overflow-x: clip;
+        overflow-y: visible;
+    }
+
+    .tunebox[data-layout="stacked"] .page.main {
+        min-width: 0;
+    }
 }
 
 /* Stacked (the car's third, phones): the cover takes the height the card
