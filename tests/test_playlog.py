@@ -1,5 +1,6 @@
 import csv
 import io
+import random
 import re
 from pathlib import Path
 from typing import cast
@@ -134,7 +135,7 @@ def test_no_cell_reads_as_a_formula() -> None:
     # Where a spreadsheet splits on semicolons or tabs, the part after one
     # starts a cell of its own.
     assert csv_safe("x;=1+1") == "x;'=1+1"
-    assert csv_safe("x; @y\t-2") == "x; '@y\t'-2"
+    assert csv_safe("x; @y\t-2") == "x;' @y\t'-2"
     assert csv_safe("Hi; you - me") == "Hi; you - me"
 
 
@@ -150,3 +151,17 @@ def test_odd_names_come_back_from_the_file_unchanged(tmp_path: Path) -> None:
     text = log.csv(ALL)
     assert text is not None
     assert [tuple(row[2:4]) for row in csv.reader(io.StringIO(text))][1:] == odd
+
+
+def test_no_cell_is_a_formula_whatever_the_spreadsheet_splits_on(tmp_path: Path) -> None:
+    store, log = log_of(tmp_path)
+    draw = random.Random(1)
+    titles = ['x;"=1+1;', *("".join(draw.choices('a;"=+-@, \t', k=8)) for _ in range(3_000))]
+    store.record_plays(
+        "owr", [make_track(title[::-1], title, n * 1_000) for n, title in enumerate(titles)]
+    )
+    text = log.csv(ALL)
+    assert text is not None
+    for delimiter in ",;\t":
+        cells = [c for row in csv.reader(io.StringIO(text), delimiter=delimiter) for c in row]
+        assert [c for c in cells if c.lstrip().startswith(("=", "+", "-", "@"))] == []
