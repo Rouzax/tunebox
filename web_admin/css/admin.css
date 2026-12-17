@@ -645,12 +645,12 @@ button.link {
     gap: 0.4rem;
 }
 
-/* Picture and text side by side; the actions and the fix forms take the
-   whole width on a phone and sit beside the text on a wider screen. */
+/* The two places above the text on a phone, beside it on a wider screen;
+   the fix forms take the whole width below. */
 .cover-row {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0.5rem 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem 1rem;
     align-items: start;
     padding: 0.5rem 0.75rem;
     background: var(--field);
@@ -658,56 +658,61 @@ button.link {
     border-radius: 0.5rem;
 }
 
-.cover-row > .actions,
 .cover-fix {
     grid-column: 1 / -1;
 }
 
 @media (min-width: 40rem) {
     .cover-row {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-    }
-
-    .cover-row > .actions {
-        grid-column: auto;
-        justify-content: flex-end;
+        grid-template-columns: auto minmax(0, 1fr);
     }
 }
 
-.cover-row img,
+.cover-places {
+    display: flex;
+    gap: 0.75rem;
+}
+
+/* One width for both, so the photos line up down the list whatever a
+   place says under its image. */
+.cover-place {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 0.25rem;
+    width: 7.5rem;
+    font-size: 0.8rem;
+    text-align: center;
+}
+
+/* The row of a photo fix has no cover of its own. */
+.cover-place[data-place="photo"]:first-child {
+    margin-left: 8.25rem;
+}
+
+.cover-place img,
 .cover-empty {
-    display: block;
-    width: 64px;
-    height: 64px;
+    width: 96px;
+    height: 96px;
     border-radius: 0.25rem;
-    object-fit: cover;
-    background: var(--field);
     border: 1px solid var(--line);
 }
 
-.cover-pictures {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.4rem;
+.cover-place img {
+    display: block;
+    object-fit: cover;
 }
 
-.cover-photo {
-    margin: 0;
+.cover-empty {
     display: grid;
-    justify-items: center;
-    gap: 0.15rem;
-    width: 48px;
+    place-items: center;
+    border-style: dashed;
+    color: var(--muted);
 }
 
-.cover-row .cover-photo img {
-    width: 40px;
-    height: 40px;
-}
-
-.cover-photo figcaption {
-    font-size: 0.7rem;
-    line-height: 1.1;
-    text-align: center;
+.cover-place button {
+    justify-self: center;
+    font-size: inherit;
 }
 
 .cover-text {
@@ -717,9 +722,6 @@ button.link {
     overflow-wrap: anywhere;
 }
 
-.cover-state.state-artist,
-.cover-state.state-nothing,
-.cover-state.state-looking,
 .cover-state.state-failed,
 .cover-state.state-lost {
     color: var(--warn);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {albumLink, clearKey, listPath, offersPhoto, releaseText, searchText, stateLine} from '../../web_admin/js/covers.js';
+import {albumLink, emptyText, listPath, releaseText, searchText, songName, stateLine, totalsText, viewLabel} from '../../web_admin/js/covers.js';
 
 test('album links are checked as the server checks them', () => {
     assert.equal(albumLink(' https://www.deezer.com/en/album/655089251?utm_source=x '), 'https://www.deezer.com/en/album/655089251?utm_source=x');
@@ -12,16 +12,32 @@ test('album links are checked as the server checks them', () => {
 });
 
 test('list paths carry the view, the search and the cursor', () => {
-    assert.equal(listPath('problems', '', null), 'covers?view=problems');
+    assert.equal(listPath('cover', '', null), 'covers?view=cover');
     assert.equal(listPath('all', 'a b', '17:a: b|c'), 'covers?view=all&q=a%20b&after=17%3Aa%3A%20b%7Cc');
 });
 
-test('each state reads as the owner says it', () => {
-    assert.equal(stateLine({state: 'artist'}), 'Artist photo');
+test('a place says what it holds or why it is empty', () => {
+    assert.equal(stateLine({state: 'shown', image: '/c.jpg'}), '');
+    assert.equal(emptyText({state: 'none'}), 'None');
+    assert.equal(stateLine({state: 'none'}), '');
+    assert.equal(emptyText({state: 'mashup'}), 'Mashup');
+    assert.equal(emptyText({state: 'not_song'}), 'Not a song');
+    assert.equal(emptyText({state: 'no_artist'}), 'No artist');
+    assert.equal(stateLine({state: 'looking'}), 'Still looking');
+    assert.equal(stateLine({state: 'unasked'}), 'Looked up when the song plays');
     assert.equal(stateLine({state: 'failed', reason: 'gone'}), 'Fetch failed: the image is gone');
     assert.equal(stateLine({state: 'failed', reason: 'odd'}), 'Fetch failed: odd');
     assert.equal(stateLine({state: 'lost'}), 'Image lost: upload it again');
-    assert.equal(stateLine({state: 'fix', last_at: null, fix: {label: 'x'}}), 'Your fix · not heard in 30 days');
+    assert.equal(stateLine({state: 'fix', image: '/c.jpg'}), 'Your fix');
+    assert.equal(stateLine({state: 'fix', image: null}), 'Your fix: no photo');
+});
+
+test('covers and photos are counted apart', () => {
+    const totals = {songs: 9, cover: 5, photo: 6, cover_missing: 3, photo_missing: 2, fixed: 1};
+    assert.equal(totalsText(totals), 'Last 30 days: 9 songs · 5 with a song cover · 6 with an artist photo · 1 fixed by you');
+    assert.equal(viewLabel('cover', 'Cover missing', totals), 'Cover missing (3)');
+    assert.equal(viewLabel('photo', 'Photo missing', totals), 'Photo missing (2)');
+    assert.equal(viewLabel('all', 'All', totals), 'All');
 });
 
 test('release marks and the prefilled search', () => {
@@ -31,19 +47,8 @@ test('release marks and the prefilled search', () => {
     assert.equal(searchText({artist: 'AGENTS OF TIME', title: 'Hearts Collide'}), 'AGENTS OF TIME Hearts Collide');
 });
 
-test('Back to automatic removes the fix the row shows', () => {
-    assert.equal(clearKey({key: 'jessica|song', fix: {key: 'photo:jessica'}}), 'photo:jessica');
-    assert.equal(clearKey({key: 'jessica|song', fix: {key: 'jessica|song'}}), 'jessica|song');
-    assert.equal(clearKey({key: 'photo:jessica', fix: {key: 'photo:jessica'}}), 'photo:jessica');
-});
-
-test('a song row offers the photo form where it shows the photo, a photo fix row its Fix', () => {
-    const song = {key: 'a|b', photo_key: 'photo:a'};
-    assert.equal(offersPhoto({...song, kind: 'album', image: '/c.jpg', photo_image: '/p.jpg'}), true);
-    assert.equal(offersPhoto({...song, kind: 'artist', image: '/p.jpg', photo_image: null}), true);
-    assert.equal(offersPhoto({...song, kind: null, image: null, photo_image: null}), true);
-    assert.equal(offersPhoto({...song, kind: 'album', image: null, photo_image: null}), true);
-    // A cover with no photo behind it has no photo to judge.
-    assert.equal(offersPhoto({...song, kind: 'album', image: '/c.jpg', photo_image: null}), false);
-    assert.equal(offersPhoto({key: 'photo:a', kind: 'artist', image: '/p.jpg', photo_key: null}), false);
+test('an entry without an artist or a title is named by what it has', () => {
+    assert.equal(songName({artist: 'FISHER', title: 'Stay'}), 'FISHER - Stay');
+    assert.equal(songName({artist: '', title: 'C2130 16 Dec 2026'}), 'C2130 16 Dec 2026');
+    assert.equal(songName({artist: 'JESSICA', title: ''}), 'JESSICA');
 });

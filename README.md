@@ -788,37 +788,46 @@ the panel off.
 
 The page lists the songs played in the last 30 days, one row per song with
 all the stations that played it, newest first, 100 at a time (**More**
-shows the next ones). Each row shows the image the player gets now, the
-stations, when the song was last heard, and where the image comes from:
+shows the next ones). Each row has two places, always in the same order:
 
-- **Cover**: tunebox found the song's cover.
-- **Artist photo**: tunebox found no cover and shows a photo of the artist
-  instead.
-- **No image**: tunebox found neither, or the song is not looked up (a
-  title in a script the catalogues cannot match).
+- **Song cover**: the cover the player shows for the song.
+- **Artist photo**: the photo the player shows when the song has no cover,
+  and behind the cover when you tap it.
+
+An empty place says what is going on:
+
+- **None**: tunebox looked and found nothing, or cannot look (a name in a
+  script the catalogues cannot match).
 - **Still looking**: tunebox has no answer yet or has not downloaded the
   image yet, or its last lookup failed and it will try again.
-- **Your fix**: you chose the image. **Your fix · fetching** while tunebox
-  downloads it; **Fetch failed** or **Image lost** when that went wrong
-  (see [Troubleshooting](#troubleshooting)).
+- **Looked up when the song plays**: tunebox has the cover and looks for
+  the artist photo the next time someone hears the song.
+- **Mashup**: several songs in one ("One Vs Two"). tunebox does not look
+  for a cover past an exact match, as it would show only one of the songs.
+- **Not a song**: a live set, an unnamed ID or a show marker, by the
+  station's own `station_id` and `no_cover` patterns (see
+  [Reference](#reference)).
+- **No artist**: the station named none, so there is no photo to find.
 
-A row with a cover also shows, smaller and labelled **Artist photo**, the
-photo of the artist the player shows when the cover is tapped, once tunebox
-has downloaded it.
+Under a place, **Your fix** means you chose its image: **Your fix ·
+fetching** while tunebox downloads it, **Fetch failed** or **Image lost**
+when that went wrong (see [Troubleshooting](#troubleshooting)).
 
-A line at the top counts the songs of the last 30 days with a cover, with
-an artist photo, with no image, and fixed by you. Three views choose the
-rows: **Problems** (the default) shows the songs with an artist photo or no
-image, and those still looking for more than a day; **All** shows every
-song; **Fixed by you** shows every fix, also for songs not played in the
-last 30 days. The search box finds songs by artist or title within the
-view.
+A line at the top counts the songs of the last 30 days with a song cover,
+with an artist photo, and fixed by you. Four views choose the rows. **Cover
+missing** (the default) and **Photo missing** show the songs whose place is
+empty and could be filled: nothing was found, your fix could not be
+fetched, or tunebox has had no answer for more than a day. Mashups,
+entries that are not songs, and photos of nobody are left out there.
+**All** shows every song; **Fixed by you** shows every fix, also for songs
+not played in the last 30 days. The search box finds songs by artist or
+title within the view.
 
 Opening the page never contacts Deezer or Apple. Only a search does, and
 your browser then loads the thumbnails of the results straight from their
 image hosts.
 
-**Fix a cover**: press **Fix** on the row, then do one of these:
+**Fix a cover**: press **Fix** under the song cover, then do one of these:
 
 - **Search Deezer and iTunes**: the box starts with the song's artist and
   title; change it if needed (for example to the album's name) and search.
@@ -837,21 +846,15 @@ image hosts.
   or a damaged file is refused with "That file is not a JPEG, PNG or WebP
   image."
 
-**Fix an artist photo**: **This artist's photo is wrong** searches Deezer
-for artists by that name. It appears on a song row that shows an artist
-photo (as its image or beside its cover) or no image at all; a row with a
-cover and no photo beside it has no photo to judge. The artist photo is
-what a song shows when tunebox finds no cover, and the other side of a
-song's cover in the player. Up to 10 artists come back, most fans first.
+**Fix an artist photo**: press **Fix** under the photo to search Deezer for
+artists by that name. Up to 10 artists come back, most fans first.
 For the 5 with the most fans tunebox also checks whether the picture is
 really one of the artist's release covers and says "release cover" or "not
 a release cover"; the others say "not checked". Click a picture to save it,
 or **No photo** to show no photo for that artist. A photo fix applies to
 every song with exactly that artist text: "Jessica" and "Jessica, Other
-Artist" are two fixes. On a song row that shows a photo fix, **Back to
-automatic photo** removes that photo fix, for every song with that artist
-text. On the **Fixed by you** view, **Fix** on a photo fix opens the photo
-search again.
+Artist" are two fixes. **Back to automatic** under a photo removes its fix
+for all those songs too.
 
 What a fix does:
 
@@ -865,7 +868,7 @@ What a fix does:
   song shows no image, or your photo fix for its artist if there is one.
 
 A fix stays when its song leaves the 30-day list. On **Fixed by you** such
-a row reads "not heard in 30 days". That also happens when a station's
+a row reads "Not heard in 30 days". That also happens when a station's
 title rules change the song's text (for example a new badge pattern): the
 fix then belongs to the old text, and you can remove it there and fix the
 song again under its new text.
@@ -918,7 +921,9 @@ Each station gets a status:
 Below the status, each stream shows its codec and bitrate when it works, or
 why it failed and since when ("Answered HTTP 404, failing for 3 h"). The
 page also shows when the station last changed song and how many of its
-songs of the last 30 days have no image (see [Covers](#covers)).
+songs of the last 30 days have neither a cover nor an artist photo (see
+[Covers](#covers)); live sets and other entries that are not songs do not
+count.
 
 The **Health** menu entry shows the number of broken stations, for example
 "Health (2)", so you notice without opening the page. It is updated every
@@ -1151,8 +1156,8 @@ stored. You can delete it from the file.
 | An upload says "Uploaded logos have reached their 100 MB limit" (`logo_store_full` in the log) | The uploads in `data/blobs/` (logos, group images and covers) add up to 100 MB. | Wait for a restart to remove uploads that no station, no History entry and no cover fix names once they are a day old; see [Logos](#logos). |
 | The edit form says "tunebox cannot store the image right now" after an upload (`logo_store_failed` in the log) | `data/blobs/` cannot be written: the disk is full or the folder is not owned by user id 1000. | Free disk space or fix the owner (`sudo chown -R 1000:1000 data`), then upload the image again. |
 | A group tile shows a mosaic of logos instead of the group's image | The image is still downloading, its address did not give a PNG, JPEG, WebP or SVG (`logo_failed` or `logo_rejected` with `group=` in the log), or its upload is gone (`logo_blob_missing` with `kind` `group`). A group whose stations are all switched off has no image either. | Wait a moment and reload the player; otherwise open the group's pencil in the admin panel and set the image again. |
-| A row on the Covers page reads "Fetch failed: ..." | tunebox could not download the image you picked; the text after the colon says why (for example "the image is gone": Deezer or Apple removed it, or "the disk is almost full"). The player meanwhile keeps the song's old image. | tunebox tries again the next time it looks at the song, at most every 10 minutes. For a removed image, search again and pick another one. |
-| A row on the Covers page reads "Image lost: upload it again" (`cover_fix_blob_missing` in the log) | The uploaded cover's file is gone from `data/blobs/`, for example after that folder was deleted or the database was restored without it. | Upload the image again on that row. Back up `data/blobs/` together with `tunebox.db`. |
+| A place on the Covers page reads "Fetch failed: ..." | tunebox could not download the image you picked; the text after the colon says why (for example "the image is gone": Deezer or Apple removed it, or "the disk is almost full"). The player meanwhile keeps the song's old image. | tunebox tries again the next time it looks at the song, at most every 10 minutes. For a removed image, search again and pick another one. |
+| A place on the Covers page reads "Image lost: upload it again" (`cover_fix_blob_missing` in the log) | The uploaded cover's file is gone from `data/blobs/`, for example after that folder was deleted or the database was restored without it. | Upload the image again there. Back up `data/blobs/` together with `tunebox.db`. |
 | The Covers page says tunebox keeps its song list in memory only | tunebox could not open `data/tunebox.db` for its covers (`store_unavailable` in the log), so it has no song list until a restart. Fixes still apply. | See the `store_unavailable` row below. |
 | The Covers page says "tunebox could not read its song list just now" (`cover_list_unreadable` in the log) | The page could not read `data/tunebox.db` for its list, for example after a change of the file's owner or permissions, or on a full disk. The page then lists only your fixes (on **Fixed by you**). Fixes still apply. | Reload the page. If the message stays, check free disk space and that `data` is owned by user id 1000, as for `store_unavailable` below. |
 | `logo_missing` or `logo_blob_missing` in the log; a station shows no logo | The station names an uploaded logo (`blob:...`) whose file is gone from `data/blobs/`, for example after that folder was deleted or the database was restored without it. | Edit the station, upload the logo again and save. Back up `data/blobs/` together with `tunebox.db`. |

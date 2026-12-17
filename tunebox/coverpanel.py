@@ -7,16 +7,18 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from tunebox.blobs import BlobError, Blobs
 from tunebox.coverfiles import MAX_COVER, CoverFiles, sniff_cover
-from tunebox.coverfix import CoverFixes, Fix, Row, View, is_photo_key, nothing_by_channel, song_list
+from tunebox.coverfix import CoverFixes, Fix, is_photo_key
+from tunebox.coverlist import Place, Row, View, no_song_test, nothing_by_channel, song_list
 from tunebox.covers import CoverService
 from tunebox.coversearch import CoverSearch, SearchKind
 from tunebox.logs import event
 from tunebox.store import HEARD_KEEP_MS, HeardUnreadable, Store
+from tunebox.tracks import Rules
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +43,9 @@ class CoverPanel:
         blobs: Blobs,
         search: CoverSearch,
         clock: Callable[[], float] = time.time,
+        rules: Callable[[], Mapping[str, Rules]] = dict,
     ) -> None:
+        """rules gives the title rules of the live stations by id."""
         self._fixes = fixes
         self._service = service
         self._store = store
@@ -49,6 +53,7 @@ class CoverPanel:
         self._blobs = blobs
         self._search = search
         self._clock = clock
+        self._rules = rules
 
     def listing(self, view: View, query: str, after: tuple[int, str] | None) -> dict[str, object]:
         """Never calls lookup or photo: the list neither touches access
@@ -67,6 +72,7 @@ class CoverPanel:
             {fix.key: fix for fix in self._fixes.all()},
             self._file_name,
             self._service.fetch_failure,
+            no_song_test(self._rules()),
             now_ms,
             view,
             query,
@@ -82,7 +88,7 @@ class CoverPanel:
         }
 
     def nothing_by_channel(self) -> dict[str, int] | None:
-        """The Covers page's No image total per station; None when the song
+        """The songs with neither image per station; None when the song
         list is unreadable or kept in memory only."""
         now_ms = round(self._clock() * 1000)
         try:
@@ -96,6 +102,7 @@ class CoverPanel:
             {fix.key: fix for fix in self._fixes.all()},
             self._file_name,
             self._service.fetch_failure,
+            no_song_test(self._rules()),
         )
 
     def search(
@@ -163,21 +170,25 @@ class CoverPanel:
 
 
 def _row(row: Row) -> dict[str, object]:
-    fix = row.fix
     return {
         "key": row.key,
         "photo_key": row.photo_key,
         "artist": row.artist,
         "title": row.title,
         "channels": list(row.channels),
-        "first_at": row.first_at,
         "last_at": row.last_at,
-        "state": row.state,
-        "kind": row.kind,
-        "reason": row.reason,
-        "image": IMAGE_PATH + row.image if row.image else None,
-        "photo_image": IMAGE_PATH + row.photo_image if row.photo_image else None,
-        "fix": None
-        if fix is None
-        else {"key": fix.key, "label": fix.label, "source": fix.source, "set_at": fix.set_at},
+        "cover": _place(row.cover),
+        "photo": _place(row.photo),
+    }
+
+
+def _place(place: Place | None) -> dict[str, object] | None:
+    if place is None:
+        return None
+    fix = place.fix
+    return {
+        "state": place.state,
+        "reason": place.reason,
+        "image": IMAGE_PATH + place.image if place.image else None,
+        "fix": None if fix is None else {"label": fix.label, "source": fix.source},
     }

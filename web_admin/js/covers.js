@@ -1,12 +1,13 @@
-// Covers: the songs of the last 30 days with the image each one shows,
-// filtered to the problems, and the forms that fix one. Song text comes
-// from the stations' feeds and goes in as text only (dom.js).
+// Covers: the songs of the last 30 days, each with its song cover and its
+// artist photo side by side, filtered to what is missing, and the forms
+// that fix one. Song text comes from the stations' feeds and goes in as
+// text only (dom.js).
 import {button, el, icon, when} from './dom.js';
 import {stationName} from './usage.js';
 
 // The types the server takes for a cover upload; the bytes decide there.
 export const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const VIEWS = [['problems', 'Problems'], ['all', 'All'], ['fixed', 'Fixed by you']];
+const VIEWS = [['cover', 'Cover missing'], ['photo', 'Photo missing'], ['all', 'All'], ['fixed', 'Fixed by you']];
 const DEBOUNCE_MS = 300;
 // The server's bounds on a search text (TEXT_MAX) and an album link (URL_MAX).
 const TEXT_MAX = 300;
@@ -24,24 +25,41 @@ const REASONS = {
     unwritable: 'tunebox cannot write its cover folder',
     crashed: 'tunebox could not save it',
 };
-export const STATE_TEXT = {
-    cover: 'Cover',
-    artist: 'Artist photo',
-    nothing: 'No image',
+// What an empty place says in its box, and what stands under a place.
+const EMPTY_TEXT = {mashup: 'Mashup', not_song: 'Not a song', no_artist: 'No artist'};
+const STATE_TEXT = {
     looking: 'Still looking',
+    unasked: 'Looked up when the song plays',
     fix: 'Your fix',
     fetching: 'Your fix · fetching',
 };
 
-export function stateLine(row) {
-    if (row.state === 'failed') {
-        return `Fetch failed: ${REASONS[row.reason] || row.reason}`;
+export function emptyText(place) {
+    return EMPTY_TEXT[place.state] || 'None';
+}
+
+// '' where the picture, or the text in the empty box, says it all.
+export function stateLine(place) {
+    if (place.state === 'failed') {
+        return `Fetch failed: ${REASONS[place.reason] || place.reason}`;
     }
-    if (row.state === 'lost') {
+    if (place.state === 'lost') {
         return 'Image lost: upload it again';
     }
-    const text = STATE_TEXT[row.state] || row.state;
-    return row.fix && row.last_at === null ? `${text} · not heard in 30 days` : text;
+    if (place.state === 'fix' && !place.image) {
+        return 'Your fix: no photo';
+    }
+    return STATE_TEXT[place.state] || '';
+}
+
+export function totalsText(t) {
+    return `Last 30 days: ${t.songs} songs · ${t.cover} with a song cover · ${t.photo} with an artist photo · ${t.fixed} fixed by you`;
+}
+
+// The two missing views say how many songs they hold.
+export function viewLabel(view, label, totals) {
+    const count = {cover: totals.cover_missing, photo: totals.photo_missing}[view];
+    return count === undefined ? label : `${label} (${count})`;
 }
 
 export function listPath(view, query, after) {
@@ -67,28 +85,12 @@ export function releaseText(release) {
     return release ? 'release cover' : 'not a release cover';
 }
 
+export function songName(row) {
+    return [row.artist, row.title].filter(Boolean).join(' - ');
+}
+
 export function searchText(row) {
     return `${row.artist} ${row.title}`.trim();
-}
-
-// The fix a row's Back to automatic removes: on a song showing its
-// artist's photo fix, that photo fix (its key is the photo key).
-export function clearKey(row) {
-    return row.fix.key;
-}
-
-// A song row offers the photo form where the row shows the photo: as
-// its image, behind its cover (photo_image), or where the row shows no
-// image and a photo fix would stand in. A cover without a photo behind it
-// has none to judge. A photo fix's own row has no photo_key; its Fix
-// opens the photo form.
-export function offersPhoto(row) {
-    return Boolean(row.photo_key) && Boolean(row.photo_image || row.kind === 'artist' || !row.image);
-}
-
-// The row of a photo fix carries the photo key as its own key.
-function photoKey(row) {
-    return row.key.startsWith('photo:') ? row.key : row.photo_key;
 }
 
 function unreachable(ctx) {
@@ -97,7 +99,7 @@ function unreachable(ctx) {
 
 export function render(root, ctx) {
     const current = ctx.stillOpen;
-    const page = {view: 'problems', query: '', next: null, rows: []};
+    const page = {view: 'cover', query: '', next: null, rows: []};
     const totals = el('p', {class: 'cover-totals hint'});
     const note = el('p', {class: 'warning', hidden: true}, icon('warning'),
         ' tunebox keeps its song list in memory only (it could not open tunebox.db), so the list is empty until a restart. Fixes still apply.');
@@ -141,8 +143,10 @@ export function render(root, ctx) {
         const data = answer.data;
         note.hidden = data.available !== false;
         unread.hidden = data.readable !== false;
-        const t = data.totals;
-        totals.textContent = `Last 30 days: ${t.songs} songs · ${t.cover} with a cover · ${t.artist} showing an artist photo · ${t.nothing} with no image · ${t.fixed} fixed by you`;
+        totals.textContent = totalsText(data.totals);
+        VIEWS.forEach(([value, label], index) => {
+            views[index].textContent = viewLabel(value, label, data.totals);
+        });
         page.rows = append ? page.rows.concat(data.rows) : data.rows;
         page.next = data.next;
         list.replaceChildren(...(page.rows.length ? page.rows.map((row) => rowNode(row)) : [el('li', {class: 'hint'}, 'Nothing to show.')]));
@@ -160,36 +164,44 @@ export function render(root, ctx) {
         panel.hidden = false;
     }
 
+    // One of the two places of a row: what it is, its image or why there is
+    // none, and what can be done about it.
+    function placeNode(row, kind, panel) {
+        const place = row[kind];
+        const label = kind === 'cover' ? 'Song cover' : 'Artist photo';
+        const key = kind === 'cover' ? row.key : row.photo_key;
+        const build = () => kind === 'cover' ? coverForms(row) : photoForm(row);
+        const line = stateLine(place);
+        // Without an artist there is nobody to search a photo of.
+        const fix = place.state === 'no_artist' ? null
+            : el('button', {type: 'button', class: 'quiet', 'aria-label': `Fix the ${label.toLowerCase()}`, onclick: () => open(panel, kind, build)}, 'Fix');
+        const undo = place.fix
+            ? el('button', {type: 'button', class: 'quiet', onclick: () => clear(kind, key).catch(unreachable(ctx))}, 'Back to automatic')
+            : null;
+        return el('div', {class: 'cover-place', 'data-place': kind, 'data-state': place.state},
+            el('span', {class: 'cover-label'}, label),
+            place.image
+                ? el('img', {src: place.image, alt: label, loading: 'lazy', width: '96', height: '96'})
+                : el('span', {class: 'cover-empty'}, emptyText(place)),
+            line ? el('span', {class: `cover-state state-${place.state}`}, line) : null,
+            fix, undo);
+    }
+
     function rowNode(row) {
         const channels = ctx.config.state.channels;
         const panel = el('div', {class: 'cover-fix', hidden: true});
-        const photoRow = row.key.startsWith('photo:');
-        const actions = el('div', {class: 'actions'},
-            button('edit', 'Fix', () => open(panel, photoRow ? 'photo' : 'cover', () => photoRow ? photoForm(row) : coverForms(row)), {class: 'quiet'}));
-        if (offersPhoto(row)) {
-            actions.append(el('button', {type: 'button', class: 'quiet', onclick: () => open(panel, 'photo', () => photoForm(row))}, 'This artist\'s photo is wrong'));
-        }
-        if (row.fix) {
-            const label = clearKey(row) === row.key ? 'Back to automatic' : 'Back to automatic photo';
-            actions.append(button('undo', label, () => clear(row).catch(unreachable(ctx)), {class: 'quiet'}));
-        }
-        const heard = row.last_at === null ? null : `${row.channels.map((id) => stationName(channels, id)).join(', ')} · ${when(row.last_at / 1000)}`;
-        // The photo the player shows when the cover is tapped.
-        const photo = row.photo_image
-            ? el('figure', {class: 'cover-photo'},
-                el('img', {src: row.photo_image, alt: '', loading: 'lazy', width: '40', height: '40'}),
-                el('figcaption', {class: 'hint'}, 'Artist photo'))
-            : null;
-        return el('li', {class: 'cover-row', 'data-key': row.key, 'data-state': row.state},
-            el('div', {class: 'cover-pictures'},
-                row.image ? el('img', {src: row.image, alt: '', loading: 'lazy', width: '64', height: '64'}) : el('span', {class: 'cover-empty'}),
-                photo),
+        const heard = row.last_at === null
+            ? 'Not heard in 30 days'
+            : `${row.channels.map((id) => stationName(channels, id)).join(', ')} · ${when(row.last_at / 1000)}`;
+        const kinds = ['cover', 'photo'].filter((kind) => row[kind]);
+        return el('li', {class: 'cover-row', 'data-key': row.key},
+            el('div', {class: 'cover-places'}, kinds.map((kind) => placeNode(row, kind, panel))),
             el('div', {class: 'cover-text'},
-                el('span', {class: 'name'}, row.title ? `${row.artist} - ${row.title}` : row.artist),
-                heard ? el('span', {class: 'hint'}, heard) : null,
-                el('span', {class: `cover-state state-${row.state}`}, stateLine(row)),
-                row.fix ? el('span', {class: 'hint'}, row.fix.label) : null),
-            actions, panel);
+                el('span', {class: 'name'}, songName(row)),
+                el('span', {class: 'hint'}, heard),
+                kinds.filter((kind) => row[kind].fix).map((kind) => el('span', {class: 'hint'},
+                    `Your ${kind}: ${row[kind].fix.label}`))),
+            panel);
     }
 
     // Sends a change or a search; resolves the data of a good answer, null
@@ -218,10 +230,9 @@ export function render(root, ctx) {
         }
     }
 
-    async function clear(row) {
-        const key = clearKey(row);
+    async function clear(kind, key) {
         if (await post('covers/fix/clear', {key})) {
-            await afterChange(key === row.key
+            await afterChange(kind === 'cover'
                 ? 'Back to automatic: tunebox looks the cover up again.'
                 : 'Back to automatic: tunebox looks the artist photo up again for every song by this artist.');
         }
@@ -331,8 +342,11 @@ export function render(root, ctx) {
     }
 
     function photoForm(row) {
-        return [searchForm('Search Deezer artists', row.artist, TEXT_MAX,
-            (text) => ({kind: 'photo', key: photoKey(row), artist: row.artist, title: '', text: text.trim()}), true)];
+        return [
+            el('p', {class: 'hint'}, `One photo serves every song by exactly "${row.artist}", so a change here shows on all of them.`),
+            searchForm('Search Deezer artists', row.artist, TEXT_MAX,
+                (text) => ({kind: 'photo', key: row.photo_key, artist: row.artist, title: '', text: text.trim()}), true),
+        ];
     }
 
     root.replaceChildren(

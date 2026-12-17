@@ -1058,7 +1058,7 @@ def test_the_panel_shows_a_fixed_cover_while_the_site_pin_locks_covers(tmp_path:
         cookie = {"Cookie": "; ".join(f"{k}={v}" for k, v in world.cookies.items())}
         status, _, body = request(httpd, "/admin/api/covers?view=fixed", headers=cookie)
         assert status == 200
-        image = json.loads(body)["rows"][0]["image"]
+        image = json.loads(body)["rows"][0]["cover"]["image"]
         status, _, body = request(httpd, image, headers=cookie)
         assert (status, body) == (200, COVER_JPG)
         name = image.rsplit("/", 1)[-1]
