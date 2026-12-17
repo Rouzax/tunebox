@@ -6,7 +6,9 @@ import pytest
 from tests.fakes import COVER_JPG, make_track
 from tests.test_admin import ORIGIN, World, json_of
 from tunebox.admin import Request, Response
+from tunebox.coverfiles import name_for
 from tunebox.coversearch import PER_MINUTE
+from tunebox.store import CoverDecision
 
 LINK = "https://cdn-images.dzcdn.net/images/cover/" + "a" * 32 + "/1000x1000-000000-80-0-0.jpg"
 DEEZER = {"data": [{"artist": {"name": "A"}, "album": {"title": "X", "cover_xl": LINK}}]}
@@ -263,3 +265,22 @@ def test_a_key_past_the_bound_is_bad_request(world: World) -> None:
     csrf = world.login()
     answer = world.call("POST", "/admin/api/covers/fix/clear", {"key": "x" * 1001}, csrf=csrf)
     assert answer.status == 400 and json_of(answer) == {"error": "bad_request"}
+
+
+def test_details_of_an_image(world: World) -> None:
+    csrf = world.login()
+    path = "/admin/api/covers/details"
+    assert world.cover_store is not None
+    link = "https://cdn-images.dzcdn.net/images/cover/" + "e" * 32 + "/1000x1000-000000-80-0-0.jpg"
+    world.cover_store.put_cover(CoverDecision(KEY, "cover", link, "odd", 1.0))
+    body = {"image": f"{name_for(link)}.jpg"}
+    assert world.call("POST", path, body).status == 403
+    found = world.call("POST", path, body, csrf=csrf)
+    assert found.status == 200 and json_of(found) == {"details": None, "answered": True}
+    assert world.call("POST", path, {"image": "x.jpg"}, csrf=csrf).status == 404
+    assert world.call("POST", path, {"image": 1}, csrf=csrf).status == 400
+    for _ in range(PER_MINUTE):
+        assert search(world, csrf).status == 200
+    world.cover_store.put_cover(CoverDecision(KEY, "cover", link, "deezer: A - B", 1.0))
+    busy = world.call("POST", path, body, csrf=csrf)
+    assert busy.status == 429 and json_of(busy)["error"] == "too_many_searches"

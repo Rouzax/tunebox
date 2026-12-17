@@ -2373,6 +2373,37 @@ async function run() {
             return seen === expected ? null : `the rows show ${seen}`;
         });
 
+        await step('a click on an image shows it large with its details', async () => {
+            const fisher = `document.querySelector('.cover-row[data-key="fisher|stay"]')`;
+            const opener = `${placeIn(fisher, 'cover')}.querySelector('.cover-open')`;
+            await evaluate(`${opener}.focus()`);
+            await evaluate(`${opener}.click()`);
+            const dialog = `document.querySelector('dialog.cover-large')`;
+            if (!(await until(`${dialog} && ${dialog}.open && ${dialog}.querySelector('a')`))) {
+                return `the dialog holds ${await evaluate(`${dialog} ? ${dialog}.textContent : 'nothing'`)}`;
+            }
+            const seen = await evaluate(`JSON.stringify([${dialog}.querySelector('a').href, ${dialog}.querySelector('.cover-details').textContent.includes('Collide'), ${dialog}.querySelector('img').naturalWidth > 0])`);
+            await noSideways('cover large');
+            for (const type of ['keyDown', 'keyUp']) {
+                await send('Input.dispatchKeyEvent', {type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+            }
+            if (!(await until(`!${dialog}`))) {
+                return 'Escape left it open';
+            }
+            if (!(await evaluate(`document.activeElement === ${opener}`))) {
+                return 'the focus did not go back to the image';
+            }
+            await evaluate(`${opener}.click()`);
+            await until(dialog);
+            for (const type of ['mousePressed', 'mouseReleased']) {
+                await send('Input.dispatchMouseEvent', {type, x: 3, y: 3, button: 'left', clickCount: 1});
+            }
+            if (!(await until(`!${dialog}`))) {
+                return 'a click outside left it open';
+            }
+            return seen === JSON.stringify(['https://www.deezer.com/album/655089251', true, true]) ? null : `the dialog shows ${seen}`;
+        });
+
         await step('a cover search offers candidates and a pick shows as your fix', async () => {
             // Thumbnails come from Deezer's image host, answered here so they
             // load without the network.

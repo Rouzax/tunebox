@@ -43,10 +43,11 @@ class Panel:
             blob_path=self.blobs.path,
         )
         answer = {
-            "data": [{"artist": {"name": "A"}, "album": {"title": "X", "cover_xl": LINK}}],
+            "data": [{"artist": {"name": "A"}, "album": {"id": 5, "title": "X", "cover_xl": LINK}}],
             "results": [],
         }
-        catalogs = Catalogs(FakeHttp(lambda _url: json.dumps(answer).encode()), 0, 0)
+        self.http = FakeHttp(lambda _url: json.dumps(answer).encode())
+        catalogs = Catalogs(self.http, 0, 0)
         self.search = CoverSearch(catalogs, lambda: b"k" * 32, clock=lambda: self.clock[0])
         self.panel = CoverPanel(
             self.fixes,
@@ -92,6 +93,8 @@ def test_pick_sets_the_fix_and_fetches_it(tmp_path: Path, caplog: pytest.LogCapt
     assert row["cover"] == {
         "state": "fix",
         "reason": None,
+        "match": fix.label,
+        "at": 1_000.0,
         "image": f"{IMAGE_PATH}{name_for(LINK)}.jpg",
         "fix": {"label": fix.label, "source": "deezer"},
     }
@@ -270,3 +273,40 @@ def test_the_list_knows_what_the_stations_rules_call_no_song(tmp_path: Path) -> 
     (row,) = cast("list[dict[str, object]]", panel.listing("all", "", None)["rows"])
     assert place(row, "cover")["state"] == "not_song"
     made.close()
+
+
+def test_details_are_looked_up_once_and_kept(tmp_path: Path) -> None:
+    made = Panel(tmp_path)
+    made.store.put_cover(CoverDecision("a|b", "cover", LINK, "deezer: A - B", 1.0))
+    name = f"{name_for(LINK)}.jpg"
+    first = made.panel.details(name)
+    assert first is not None and first["answered"] is True
+    assert cast("dict[str, object]", first["details"])["name"] == "X"
+    asked = len(made.http.urls)
+    assert made.panel.details(name) == first and len(made.http.urls) == asked
+
+
+def test_details_of_a_fix_go_by_its_label(tmp_path: Path) -> None:
+    made = Panel(tmp_path)
+    made.panel.pick(made.token())
+    answer = made.panel.details(f"{name_for(LINK)}.jpg")
+    assert answer is not None and answer["details"] is not None
+
+
+def test_an_upload_or_an_unknown_image_has_no_details(tmp_path: Path) -> None:
+    made = Panel(tmp_path)
+    fix = made.panel.upload("a|b", "A", "B", COVER_JPG)
+    assert fix.value is not None
+    assert made.panel.details(f"{name_for(fix.value)}.jpg") == {"details": None, "answered": True}
+    assert made.panel.details("0" * 32 + ".jpg") is None
+    assert made.http.urls == []
+
+
+def test_a_row_says_what_each_image_was_matched_to(tmp_path: Path) -> None:
+    made = Panel(tmp_path)
+    track = make_track("A", "B", 900_000)
+    made.store.record_heard("owr", [track])
+    made.store.put_cover(CoverDecision(track.key, "cover", LINK, "deezer: A - B", 7.0))
+    made.files.save(LINK, COVER_JPG)
+    cover = place(made.rows("all")[0], "cover")
+    assert (cover["match"], cover["at"]) == ("deezer: A - B", 7.0)
