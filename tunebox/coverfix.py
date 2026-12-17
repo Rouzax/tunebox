@@ -19,7 +19,7 @@ from tunebox.logs import event
 from tunebox.matching import searchable
 from tunebox.settings import Settings, SettingsUnavailable
 from tunebox.store import CoverDecision, HeardSong
-from tunebox.tracks import Track, norm
+from tunebox.tracks import norm
 
 log = logging.getLogger(__name__)
 
@@ -372,10 +372,7 @@ def _song_row(
         song.last_at,
     )
     if shown is None:
-        track = Track(
-            "track", song.artist, song.artists, song.title, song.title, None, song.last_at, song.key
-        )
-        return Row(*base, "looking" if searchable(track) else "nothing", None, None, None)
+        return Row(*base, "looking" if searchable(song.track()) else "nothing", None, None, None)
     if shown.fix is not None:
         # The state is the fix's; the image is the one lookup serves, which
         # stays the earlier image while the fix is fetched or failed.

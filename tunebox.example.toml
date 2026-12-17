@@ -60,9 +60,10 @@ codec = "mp3"
 kbps = 192
 
 [channels.rules]
-station_id = '^(?:[A-Z]\d{4}(?: CH\d{2})? \d{2} [A-Za-z]{3} \d{4}\b|RECAP \d+-\d+$)'
-played_by = '\s*\(Played by ([^)]*)\)\s*$'
+station_id = '^(?:[A-Z]\d{4} (?:.* )?\d{2} [A-Za-z]{3} \d{4}\b|(?i:RECAP) \d+ ?-\d+$|ID\d* -ID\d*$)'
+played_by = '(?i)\s*\(Played by ([^)]*)(?:\).*)?$'
 badge = '^(#\d+)\s+|\s*\[((?:Top 30|Last Week)[^\]]*)\]\s*$'
+no_cover = '(?i)^Recap \d+ - |(?:^| - )(?:Live from .*Tomorrowland.*|ID\d*)$'
 
 [[channels]]
 id = "daybreak"
@@ -90,9 +91,10 @@ codec = "mp3"
 kbps = 128
 
 [channels.rules]
-station_id = '^(?:[A-Z]\d{4}(?: CH\d{2})? \d{2} [A-Za-z]{3} \d{4}\b|RECAP \d+-\d+$)'
-played_by = '\s*\(Played by ([^)]*)\)\s*$'
+station_id = '^(?:[A-Z]\d{4} (?:.* )?\d{2} [A-Za-z]{3} \d{4}\b|(?i:RECAP) \d+ ?-\d+$|ID\d* -ID\d*$)'
+played_by = '(?i)\s*\(Played by ([^)]*)(?:\).*)?$'
 badge = '^(#\d+)\s+|\s*\[((?:Top 30|Last Week)[^\]]*)\]\s*$'
+no_cover = '(?i)^Recap \d+ - |(?:^| - )(?:Live from .*Tomorrowland.*|ID\d*)$'
 
 [[channels]]
 id = "anthems"
@@ -114,6 +116,7 @@ codec = "mp3"
 kbps = 128
 
 [channels.rules]
-station_id = '^(?:[A-Z]\d{4}(?: CH\d{2})? \d{2} [A-Za-z]{3} \d{4}\b|RECAP \d+-\d+$)'
-played_by = '\s*\(Played by ([^)]*)\)\s*$'
+station_id = '^(?:[A-Z]\d{4} (?:.* )?\d{2} [A-Za-z]{3} \d{4}\b|(?i:RECAP) \d+ ?-\d+$|ID\d* -ID\d*$)'
+played_by = '(?i)\s*\(Played by ([^)]*)(?:\).*)?$'
 badge = '^(#\d+)\s+|\s*\[((?:Top 30|Last Week)[^\]]*)\]\s*$'
+no_cover = '(?i)^Recap \d+ - |(?:^| - )(?:Live from .*Tomorrowland.*|ID\d*)$'

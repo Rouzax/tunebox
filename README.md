@@ -54,7 +54,10 @@ Behind the player:
   compilation or radio show, whose cover shows that rather than the song.
   An album that belongs to another artist, such as a DJ's mix or a
   various-artists album, counts as a compilation even when its title does
-  not say so. When no song cover exists it shows a photo of the artist instead, and when
+  not say so. When neither has it under the station's spelling, tunebox
+  compares once more and looks past small differences: "And" for "&", a
+  typo, a missing accent. A mashup of several songs gets no cover, as that
+  would show only one of them. When no song cover exists it shows a photo of the artist instead, and when
   there is neither, no picture rather than the wrong one. A song that has
   its own cover also gets the artist's photo: tap the cover and it turns
   like a card to show the photo, tap again to turn it back. A new song
@@ -969,9 +972,10 @@ codec = "mp3"
 kbps = 192
 
 [channels.rules]
-station_id = '^(?:[A-Z]\d{4}(?: CH\d{2})? \d{2} [A-Za-z]{3} \d{4}\b|RECAP \d+-\d+$)'
-played_by = '\s*\(Played by ([^)]*)\)\s*$'
+station_id = '^(?:[A-Z]\d{4} (?:.* )?\d{2} [A-Za-z]{3} \d{4}\b|(?i:RECAP) \d+ ?-\d+$|ID\d* -ID\d*$)'
+played_by = '(?i)\s*\(Played by ([^)]*)(?:\).*)?$'
 badge = '^(#\d+)\s+|\s*\[((?:Top 30|Last Week)[^\]]*)\]\s*$'
+no_cover = '(?i)^Recap \d+ - |(?:^| - )(?:Live from .*Tomorrowland.*|ID\d*)$'
 ```
 
 - **To remove a station**, delete its block.
@@ -1248,6 +1252,7 @@ is reported at startup instead of being ignored.
 | `station_id` | none | A regular expression. An entry with no artist whose title matches it is a jingle: not shown as a song and not kept in history. |
 | `played_by` | none | A regular expression for a credit at the end of a title. Its first group (in parentheses) is kept as the credit; the match is removed from the title. |
 | `badge` | none | A regular expression for a label in the title, such as a chart position. The first of its groups that took part in the match is shown as a badge before the title, on the now-playing screen and in Recently played; the match is removed from the title, so the cover search and the song's identity use the plain title. With alternatives, each in its own group, one pattern can take a prefix or a suffix. A title that is nothing but the match is left whole. |
+| `no_cover` | none | A regular expression for entries that are not a song of their own, such as a live set or an unnamed "ID2". It is tried on `artist - title` (the title alone when there is no artist). A match gets no song cover; the artist's photo still shows. A tunebox from before this rule refuses a config that has it: clear it before going back a version. |
 | `artist_separator` | `","` | What separates several artists. Only this splits: `&`, `.` and `/` inside a name are kept. |
 
 ### Environment variables

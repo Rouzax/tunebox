@@ -191,6 +191,7 @@ class Channel:
             recovered_from, self._stale_since = self._stale_since, None
         if added and not self._retired:
             self._store.save_recent(self.config.id, recent)
+            self._store.record_plays(self.config.id, added)
         if had_tracks:
             for track in added:
                 event(

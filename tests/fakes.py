@@ -152,12 +152,17 @@ def channel_config(
     )
 
 
-OWR_STATION_ID = r"^(?:[A-Z]\d{4}(?: CH\d{2})? \d{2} [A-Za-z]{3} \d{4}\b|RECAP \d+-\d+$)"
+OWR_STATION_ID = (
+    r"^(?:[A-Z]\d{4} (?:.* )?\d{2} [A-Za-z]{3} \d{4}\b|(?i:RECAP) \d+ ?-\d+$|ID\d* -ID\d*$)"
+)
+OWR_PLAYED_BY = r"(?i)\s*\(Played by ([^)]*)(?:\).*)?$"
+OWR_NO_COVER = r"(?i)^Recap \d+ - |(?:^| - )(?:Live from .*Tomorrowland.*|ID\d*)$"
 OWR_BADGE = r"^(#\d+)\s+|\s*\[((?:Top 30|Last Week)[^\]]*)\]\s*$"
 OWR_RULES = Rules(
     station_id=re.compile(OWR_STATION_ID),
-    played_by=re.compile(PLAYED_BY),
+    played_by=re.compile(OWR_PLAYED_BY),
     badge=re.compile(OWR_BADGE),
+    no_cover=re.compile(OWR_NO_COVER),
 )
 OWR_TOP30 = Path(__file__).parent / "fixtures" / "owr-top30-2026-10-24.psv"
 

@@ -18,12 +18,14 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from tests.fakes import make_track
+from tests.fakes import fetch_cover, make_track
 from tunebox import app
 from tunebox.accounts import Accounts
 from tunebox.app import WEB_ADMIN_DIR, StopSignal, main, open_settings, shut_down
 from tunebox.catalogs import CALL_DEADLINE_S, Catalogs
 from tunebox.config import Config, SourceConfig, state_from_toml
+from tunebox.coverfiles import CoverFiles
+from tunebox.covers import CoverService
 from tunebox.health import RETRY_DELAY_S, HealthChecks
 from tunebox.logos import group_key
 from tunebox.netguard import Guard, Probe
@@ -799,3 +801,38 @@ def test_shutdown_joins_usage_first_within_its_share(
     assert calls == ["usage", "runtime", "health", "worker"]
     # At most the share from now, and not far under it either.
     assert 0 <= slack[0] < 0.25
+
+
+def recheck_setup(tmp_path: Path) -> tuple[CoverService, Store]:
+    store = Store(tmp_path / "tunebox.db")
+    track = make_track("AUDIEN", "Hindsigh", round(time.time() * 1000))
+    store.record_heard("owr", [track])
+    store.put_cover(CoverDecision(track.key, "miss", None, None, 1.0))
+    covers = CoverService(
+        store,
+        lambda _track: None,
+        CoverFiles(tmp_path / "covers", free=lambda: None),
+        fetch_cover,
+        unfound_since=2.0,
+    )
+    return covers, store
+
+
+def test_start_up_looks_again_for_songs_without_a_cover(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    covers, store = recheck_setup(tmp_path)
+    with caplog.at_level(logging.INFO):
+        app.recheck_covers(covers, store)
+        assert covers.run_once()
+        app.recheck_covers(covers, store)
+    (queued,) = [r for r in caplog.records if r.getMessage() == "cover_recheck_queued"]
+    assert getattr(queued, "fields", {}) == {"songs": 1}
+
+
+def test_an_unreadable_song_list_does_not_stop_start_up(tmp_path: Path) -> None:
+    covers, store = recheck_setup(tmp_path)
+    with contextlib.closing(sqlite3.connect(tmp_path / "tunebox.db")) as db:
+        db.execute("DROP TABLE heard")
+    app.recheck_covers(covers, store)
+    assert not covers.run_once()

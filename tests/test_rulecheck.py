@@ -45,7 +45,12 @@ def test_patterns_in_use_pass_the_lint(pattern: str) -> None:
 
 def test_every_example_rule_passes_the_lint() -> None:
     rules = [c.rules for c in load(EXAMPLES).channels]
-    patterns = [p.pattern for r in rules for p in (r.station_id, r.played_by) if p is not None]
+    patterns = [
+        p.pattern
+        for r in rules
+        for p in (r.station_id, r.played_by, r.badge, r.no_cover)
+        if p is not None
+    ]
     assert patterns
     assert [p for p in patterns if lint(p) is not None] == []
 

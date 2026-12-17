@@ -26,7 +26,7 @@ from tunebox.config import ChannelConfig, ConfigError, ConfigState, load
 from tunebox.coverfiles import MAX_COVER, CoverFiles
 from tunebox.coverfix import CoverFixes
 from tunebox.coverpanel import CoverPanel
-from tunebox.covers import MATCH_RULES_SINCE, CoverService
+from tunebox.covers import MATCH_RULES_SINCE, UNFOUND_SINCE, CoverService
 from tunebox.coversearch import CoverSearch
 from tunebox.disk import free_bytes
 from tunebox.health import ITEM_PAUSE_S, RETRY_DELAY_S, START_DELAY_S, HealthChecks
@@ -39,7 +39,7 @@ from tunebox.runtime import Runtime
 from tunebox.server import TuneboxServer
 from tunebox.settings import Settings, SettingsUnavailable, SettingsWriteError, StaleVersion
 from tunebox.sources import build_source
-from tunebox.store import Store
+from tunebox.store import HEARD_KEEP_MS, HeardUnreadable, Store
 from tunebox.streamcheck import (
     HEALTH_PROBE_BYTES,
     PROBE_BYTES,
@@ -139,6 +139,7 @@ def main() -> int:
         fixes=fixes,
         blob_path=blobs.path,
         rules_since=MATCH_RULES_SINCE,
+        unfound_since=UNFOUND_SINCE,
     )
     logos = Logos(config.server.data_dir / "logos", guard.get, blobs)
     bursts = Bursts(guard.stream)
@@ -236,6 +237,7 @@ def main() -> int:
         threading.Thread(target=logos.run_forever, args=(stop,), name="logos", daemon=True),
     ]
     runtime.apply()
+    recheck_covers(covers, store)
     http_thread = threading.Thread(target=server.serve_forever, name="http", daemon=True)
     for thread in [*workers, http_thread]:
         thread.start()
@@ -260,6 +262,19 @@ def main() -> int:
     shut_down(server, workers, store, runtime, settings, usage=usage, health=health)
     event(log, logging.INFO, "stopped")
     return 0
+
+
+def recheck_covers(covers: CoverService, store: Store) -> None:
+    """Looks once more for the songs the panel lists without a cover, after
+    the matching rules changed. Best effort: without the list they are
+    searched when they next play."""
+    try:
+        songs = store.heard_songs(round(time.time() * 1000) - HEARD_KEEP_MS)
+    except HeardUnreadable:  # logged by the store
+        return
+    queued = covers.recheck(songs or [])
+    if queued:
+        event(log, logging.INFO, "cover_recheck_queued", songs=queued)
 
 
 class StopSignal:

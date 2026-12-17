@@ -32,6 +32,9 @@ class Rules:
     # position, a show label); the whole match leaves the title. Alternatives
     # with their own group let one pattern take a prefix or a suffix.
     badge: re.Pattern[str] | None = None
+    # Matched against "ARTIST - title": what is no song of its own (a live
+    # set, an unnamed ID) and so has no cover to look for.
+    no_cover: re.Pattern[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,7 @@ class Track:
     started_at: int
     key: str
     badge: str | None = None
+    no_cover: bool = False
 
     @property
     def ident(self) -> tuple[int, str]:
@@ -137,7 +141,17 @@ def clean(raw: RawEntry, rules: Rules, seen_at_ms: int) -> Track:
         started_at=started_at,
         key=f"{_key_part(' '.join(artists))}|{_key_part(title)}",
         badge=badge,
+        no_cover=is_no_cover(rules, artist, title),
     )
+
+
+def is_no_cover(rules: Rules, artist: str, title: str) -> bool:
+    if rules.no_cover is None:
+        return False
+    # The artist has no length limit of its own, and the rule check vouches
+    # for a pattern on texts up to MAX_TITLE only.
+    text = f"{artist} - {title}" if artist else title
+    return bool(rules.no_cover.search(text[:MAX_TITLE]))
 
 
 def reclean(track: Track, rules: Rules) -> Track:

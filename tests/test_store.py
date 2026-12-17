@@ -323,3 +323,39 @@ def test_health_lives_in_memory_without_a_file() -> None:
     store = Store(None)
     store.health_write(row(True, 1))
     assert len(store.health_rows() or []) == 1
+
+
+def plays(path: Path) -> list[tuple[object, ...]]:
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        return db.execute(
+            "SELECT channel, started_at, artist, title, played_by FROM plays ORDER BY started_at"
+        ).fetchall()
+
+
+def test_every_play_is_logged_once_as_the_station_sent_it(tmp_path: Path) -> None:
+    store = Store(tmp_path / "tunebox.db")
+    first = make_track("ALESSO", "Fade (Played by Alesso Mainstage TML 24)", 1_000)
+    again = make_track("ALESSO", "Fade (Played by Alesso Mainstage TML 24)", 2_000)
+    store.record_plays("owr", [first])
+    store.record_plays("owr", [first, again])
+    sent = ("ALESSO", "Fade (Played by Alesso Mainstage TML 24)", "Alesso Mainstage TML 24")
+    assert plays(tmp_path / "tunebox.db") == [("owr", 1_000, *sent), ("owr", 2_000, *sent)]
+
+
+def test_old_plays_are_pruned(tmp_path: Path) -> None:
+    store = Store(tmp_path / "tunebox.db")
+    store.record_plays("owr", [make_track("A", "B", 1_000), make_track("A", "B", 9_000)])
+    assert store.prune_plays(5_000) == 1
+    assert [row[1] for row in plays(tmp_path / "tunebox.db")] == [9_000]
+
+
+def test_a_failed_play_log_write_is_reported_and_leaves_the_links_known(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = Store(tmp_path / "tunebox.db")
+    with contextlib.closing(sqlite3.connect(tmp_path / "tunebox.db")) as db:
+        db.execute("DROP TABLE plays")
+    store.record_plays("owr", [make_track()])
+    assert store.prune_plays(5_000) == 0
+    assert [r.getMessage() for r in caplog.records] == ["store_unavailable"]
+    assert store.cover_links() == set()

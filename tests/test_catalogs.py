@@ -646,3 +646,43 @@ def test_base_addresses_can_point_elsewhere() -> None:
         "http://catalogue.invalid/deezer/search",
         "http://catalogue.invalid/itunes/search",
     ]
+
+
+def test_a_misspelt_song_is_found_after_both_catalogues_missed() -> None:
+    def respond(url: str) -> bytes:
+        if "itunes.apple.com" in url:
+            return body({"results": []})
+        return body({"data": [deezer_song("Audien", "Hindsight", album="Hindsight")]})
+
+    http = FakeHttp(respond)
+    found = catalogs(http).find(make_track("AUDIEN", "Hindsigh"))
+    assert found == Found(COVER, "album", "deezer: Audien - Hindsight")
+    # The loose pass asks nothing the strict pass already asked.
+    assert len(http.urls) == len(set(http.urls))
+
+
+def test_a_strict_itunes_match_wins_over_a_loose_deezer_one() -> None:
+    def respond(url: str) -> bytes:
+        if "itunes.apple.com" in url:
+            art = "https://is1-ssl.mzstatic.com/image/thumb/x/cover.jpg/100x100bb.jpg"
+            return body({"results": [itunes_song("Audien", "Hindsigh", art)]})
+        return body({"data": [deezer_song("Audien", "Hindsight")]})
+
+    found = catalogs(FakeHttp(respond)).find(make_track("AUDIEN", "Hindsigh"))
+    assert found is not None
+    assert found.match == "itunes: Audien - Hindsigh"
+
+
+def test_a_mashup_gets_the_first_artists_photo_not_half_its_cover() -> None:
+    def respond(url: str) -> bytes:
+        if "itunes.apple.com" in url:
+            return body({"results": []})
+        if "/search/artist" in url:
+            name = query(url)["q"].title()
+            return body({"data": [{"name": name, "picture_xl": ARTIST_PHOTO}]})
+        return body({"data": [deezer_song("Calvin Harris", "Blame")]})
+
+    found = catalogs(FakeHttp(respond)).find(
+        make_track("CALVIN HARRIS, ALESSO", "Blame Vs Calling")
+    )
+    assert found == Found(ARTIST_PHOTO, "artist", "deezer artist: Calvin Harris")

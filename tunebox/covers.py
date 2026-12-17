@@ -10,7 +10,7 @@ import logging
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -27,13 +27,15 @@ from tunebox.coverfix import (
     allowed_image,
     choices,
     first_stored,
+    is_photo_key,
     photo_choices,
 )
 from tunebox.disk import has_room
 from tunebox.http import HttpError, HttpGet
 from tunebox.logs import bound, event
+from tunebox.loosematch import mashup
 from tunebox.matching import searchable
-from tunebox.store import HEARD_KEEP_MS, CoverDecision, Outcome, Store
+from tunebox.store import HEARD_KEEP_MS, PLAYS_KEEP_MS, CoverDecision, HeardSong, Outcome, Store
 from tunebox.tracks import Track
 
 log = logging.getLogger(__name__)
@@ -50,10 +52,16 @@ NOW = 0
 HISTORY = 1
 # An artist photo only adds a second side to a cover: it waits for every song.
 PHOTO = 2
+# Songs looked up again because the rules changed wait for everything else.
+RECHECK = 3
 # When the matching rules last changed (2026-11-07 UTC): a song's cover
 # decided before then, under rules that let a DJ mix or compilation cover
 # win, is searched again once; the old cover shows until the new one is in.
 MATCH_RULES_SINCE = 1794009600.0
+# When the second, looser comparison arrived (2026-12-17 UTC): a song settled
+# before then with an artist photo or nothing is searched again once. Covers
+# found by then stay: that comparison runs only where the strict one fails.
+UNFOUND_SINCE = 1797465600.0
 # Decisions held in memory; older ones are read back from the store on demand.
 MEMORY = 2000
 # A song still played is searched again at least every 90 days, so a decision
@@ -89,9 +97,11 @@ class CoverService:
         fixes: FixReader | None = None,
         blob_path: Callable[[str], Path | None] | None = None,
         rules_since: float = 0.0,
+        unfound_since: float = 0.0,
     ) -> None:
         self._store = store
         self._rules_since = rules_since
+        self._unfound_since = unfound_since
         self._find = find
         self._find_photo = find_photo
         self._files = files
@@ -140,7 +150,16 @@ class CoverService:
             return False
         if decision.outcome == "cover" and decision.decided_at < self._rules_since:
             return False
+        if self._unfound_before_the_rules(decision):
+            return False
         return self._clock() - decision.decided_at < TTL[decision.outcome]
+
+    def _unfound_before_the_rules(self, decision: CoverDecision) -> bool:
+        return (
+            decision.outcome in ("artist", "miss")
+            and not is_photo_key(decision.key)
+            and decision.decided_at < self._unfound_since
+        )
 
     def _needs_download(self, key: str) -> bool:
         """Caller holds the lock."""
@@ -204,6 +223,25 @@ class CoverService:
                 # The photo job runs as the song under the photo's key, so
                 # search, download and failure handling stay one path.
                 self._queue_job(replace(track, key=track.photo_key), PHOTO)
+
+    def recheck(self, songs: Sequence[HeardSong]) -> int:
+        """Queues the songs settled without a cover before the rules
+        changed, so they need not wait until they play again; returns how
+        many. A mashup is left out, as no rule finds it a cover."""
+        queued = 0
+        with self._lock:
+            for song in songs:
+                if (
+                    song.cover is None
+                    or not self._unfound_before_the_rules(song.cover)
+                    or mashup(song.title)
+                ):
+                    continue
+                track = song.track()
+                if searchable(track):
+                    self._queue_job(track, RECHECK)
+                    queued += 1
+        return queued
 
     def _has_own_cover(self, track: Track) -> bool:
         """Caller holds the lock. A song whose only image is its artists'
@@ -359,7 +397,9 @@ class CoverService:
         panel's window, then removes the files no decision and no fix names
         and keeps the folder under its cap."""
         removed = self._store.prune_covers(self._clock() - PRUNE_AFTER_S)
-        heard = self._store.prune_heard(round(self._clock() * 1000) - HEARD_KEEP_MS)
+        now_ms = round(self._clock() * 1000)
+        heard = self._store.prune_heard(now_ms - HEARD_KEEP_MS)
+        plays = self._store.prune_plays(now_ms - PLAYS_KEEP_MS)
         with self._lock:
             for key in removed:
                 self._decisions.pop(key, None)
@@ -371,7 +411,7 @@ class CoverService:
         # next request fetches again.
         keep = None if links is None or fixed is None else {name_for(i) for i in links | fixed}
         report = self._files.clean(keep)
-        _log_cleaned(report, len(removed), "daily", keep is not None, heard_removed=heard)
+        _log_cleaned(report, len(removed), "daily", keep is not None, heard, plays)
 
     def _search(self, track: Track) -> None:
         started = time.monotonic()
@@ -379,7 +419,7 @@ class CoverService:
         found: Found | None = None
         with bound("cover"):
             find = self._find
-            if self._find_photo is not None and track.key == track.photo_key:
+            if self._find_photo is not None and (track.no_cover or track.key == track.photo_key):
                 find = self._find_photo
             try:
                 found = find(track)
@@ -632,6 +672,7 @@ def _log_cleaned(
     trigger: str,
     links_known: bool | None,
     heard_removed: int = 0,
+    plays_removed: int = 0,
 ) -> None:
     """links_known is None when this clean did not look the links up."""
     event(
@@ -641,6 +682,7 @@ def _log_cleaned(
         trigger=trigger,
         decisions_removed=decisions_removed,
         heard_removed=heard_removed,
+        plays_removed=plays_removed,
         links_known=links_known,
         files_removed=report.files_removed,
         bytes_freed=report.bytes_freed,
