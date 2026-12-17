@@ -531,7 +531,6 @@ button {
 }
 
 /* Embed: a compact player inside another page. */
-.tunebox[data-embed] .car-daynight,
 .tunebox[data-embed] .fullscreen-toggle,
 .tunebox[data-embed] .popup-toggle {
     display: none !important;

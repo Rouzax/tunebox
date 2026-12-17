@@ -306,8 +306,10 @@ screen and are not sent anywhere.
 
 Replace `radio.example` with your own address. `channel=` is any station
 `id` from `data/tunebox.toml`. `embed=1` gives the compact layout: no
-day/night, fullscreen or small-window buttons, and the cover always above
-the title. The small-window button opens this same address.
+fullscreen or small-window buttons, and the cover always above the title.
+The day/night button stays, so the player can be light on a dark desktop;
+the choice is shared with the full player in the same browser. The
+small-window button opens this same address.
 
 With the listening PIN locking the whole player, an embed on another site
 cannot pass the PIN; see
