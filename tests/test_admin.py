@@ -44,6 +44,7 @@ from tunebox.imagemeta import strip
 from tunebox.logos import Logos, group_key
 from tunebox.netguard import Probe
 from tunebox.pin import Pin
+from tunebox.playlog import PlayLog
 from tunebox.rulecheck import MAX_NEW_PATTERNS
 from tunebox.settings import Settings, SettingsUnavailable, SettingsWriteError, state_from_dict
 from tunebox.sources.base import SourceError
@@ -183,6 +184,7 @@ class World:
             samples=self.samples,
             usage=self.usage,
             covers=panel,
+            plays=PlayLog(self.cover_store, dict) if self.cover_store else None,
             health=self.health,
             clock=self.clock,
             monotonic=self.clock,

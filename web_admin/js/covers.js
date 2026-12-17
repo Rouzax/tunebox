@@ -2,7 +2,7 @@
 // artist photo side by side, filtered to what is missing, and the forms
 // that fix one. Song text comes from the stations' feeds and goes in as
 // text only (dom.js).
-import {button, el, icon, when} from './dom.js';
+import {button, el, icon, isoDay, when} from './dom.js';
 import {stationName} from './usage.js';
 
 // The types the server takes for a cover upload; the bytes decide there.
@@ -89,13 +89,6 @@ export function songName(row) {
     return [row.artist, row.title].filter(Boolean).join(' - ');
 }
 
-// 'YYYY-MM-DD' as the browser writes a day; new Date(text) would read it
-// as UTC and show the day before west of Greenwich.
-export function dayText(text) {
-    const [year, month, day] = text.split('-').map(Number);
-    return new Date(year, month - 1, day).toLocaleDateString();
-}
-
 // 'deezer artist: Jessica' as 'Jessica (Deezer)'.
 export function matchText(match) {
     const found = /^(deezer|itunes)(?: artist)?: (.*)$/i.exec(match || '');
@@ -111,11 +104,11 @@ export function detailRows(place, kind, details) {
     const d = details || {};
     return [
         [yours ? 'Chosen by you' : 'Found as', matchText(place.match)],
-        [yours ? 'Set on' : 'Looked up', place.at ? new Date(place.at * 1000).toLocaleDateString() : ''],
+        [yours ? 'Set on' : 'Looked up', place.at ? isoDay(new Date(place.at * 1000)) : ''],
         [kind === 'cover' ? 'Album' : 'Artist', d.name],
         ['Album artist', d.artist],
         ['Type', KINDS[d.kind] || d.kind],
-        ['Released', d.released ? dayText(d.released) : ''],
+        ['Released', d.released],
         ['Label', d.label],
         ['Genre', d.genre],
         ['Fans on Deezer', typeof d.fans === 'number' ? d.fans.toLocaleString() : ''],

@@ -269,7 +269,7 @@ async function startTunebox(folder, port, streamUrl, setup = false, catalogueUrl
     // album cover and its artist's photo behind it. Their files are in
     // place as after the download (a row reads "Still looking" without it).
     const seeded = setup ? {status: 0} : spawnSync(PYTHON, ['-c', [
-        'import sys, time',
+        'import re, sys, time',
         'from pathlib import Path',
         'from tunebox import png',
         'from tunebox.coverfiles import CoverFiles',
@@ -281,6 +281,7 @@ async function startTunebox(folder, port, streamUrl, setup = false, catalogueUrl
         '         clean(RawEntry("JESSICA", "Summer Song", now - 60000), Rules(), now),',
         '         clean(RawEntry("FISHER", "Stay", now - 120000), Rules(), now)]',
         'store.record_heard("first", songs)',
+        'store.record_plays("second", [clean(RawEntry("FISHER", "Stay (Played by Jessica)", now - 3000), Rules(played_by=re.compile(r"\\(Played by ([^)]*)\\)")), now), songs[0]])',
         'photo = "https://cdn-images.dzcdn.net/images/artist/' + '0'.repeat(32) + '/1000x1000-000000-80-0-0.jpg"',
         'store.put_cover(CoverDecision(songs[1].key, "artist", photo, "deezer artist: Jessica", time.time()))',
         'cover = "https://cdn-images.dzcdn.net/images/cover/' + '1'.repeat(32) + '/1000x1000-000000-80-0-0.jpg"',
@@ -2530,6 +2531,40 @@ async function run() {
                 return `the list holds ${await evaluate(`[...document.querySelectorAll('.cover-row')].map((r) => r.dataset.key).join() || 'nothing'`)}`;
             }
             return null;
+        });
+
+        await step('the Played page lists, filters and downloads the plays', async () => {
+            const songs = `[...document.querySelectorAll('.play-row')].map((row) => row.querySelector('.play-song').textContent)`;
+            if (!(await openPage('#played', `${songs}.includes('FISHER - Stay (Played by Jessica)')`))) {
+                return `the list holds ${await evaluate(`${songs}.join()`)} (message: ${await message()})`;
+            }
+            await noSideways('played');
+            const choose = (name, value) => evaluate(`(() => {
+                const box = document.querySelector('[name=${name}]');
+                box.value = ${JSON.stringify(value)};
+                box.dispatchEvent(new Event('change'));
+            })()`);
+            // The stations poll their real feeds where the host has a
+            // network, so other songs may stand in the list.
+            const every = (test) => `(() => { const rows = [...document.querySelectorAll('.play-row')]; return rows.length > 0 && rows.every((row) => ${test}); })()`;
+            await choose('play-station', 'second');
+            if (!(await until(every(`row.children[1].textContent === 'Second Station'`)))) {
+                return 'the station filter left another station';
+            }
+            await click('[name=play-credited]');
+            if (!(await until(every(`row.querySelector('.play-by')`)))) {
+                return `with Played by: ${await evaluate(`${songs}.join()`)}`;
+            }
+            await evaluate(`(() => {
+                const box = document.querySelector('[name=play-search]');
+                box.value = 'jessica';
+                box.dispatchEvent(new Event('input'));
+            })()`);
+            if (!(await until(`${songs}.join() === 'FISHER - Stay (Played by Jessica)'`))) {
+                return `the search holds ${await evaluate(`${songs}.join()`)}`;
+            }
+            const file = await evaluate(`fetch('/admin/api/plays/csv?channel=second&credited=1&q=jessica').then((r) => r.text())`);
+            return file.trim().split('\n').length === 2 && file.includes('Stay (Played by Jessica),Jessica') ? null : `the file holds ${file}`;
         });
 
         // The Health page. The host may or may not reach the internet, so

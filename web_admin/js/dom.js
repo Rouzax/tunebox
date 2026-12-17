@@ -84,8 +84,16 @@ export function section(title, open) {
     return {node, body, status: (textValue) => { status.textContent = textValue; }};
 }
 
+// A local day as YYYY-MM-DD. Not toISOString, which gives the day in UTC,
+// and not the browser's own form, which follows its language.
+export function isoDay(date) {
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+}
+
+// A moment in local time, with a 24-hour clock.
 export function when(seconds) {
-    return new Date(seconds * 1000).toLocaleString();
+    const date = new Date(seconds * 1000);
+    return `${isoDay(date)} ${[date.getHours(), date.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':')}`;
 }
 
 // Asks for a code in area and confirms it. Resolves true once the server

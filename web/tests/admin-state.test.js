@@ -218,6 +218,7 @@ test('exportName reads the filename the server sent, with a fallback', () => {
     assert.equal(exportName('attachment; filename="tunebox-2026-10-21.toml"'), 'tunebox-2026-10-21.toml');
     assert.equal(exportName(null), 'tunebox.toml');
     assert.equal(exportName('attachment'), 'tunebox.toml');
+    assert.equal(exportName(null, 'tunebox-plays.csv'), 'tunebox-plays.csv');
 });
 
 test('diffStates keys each state once', () => {

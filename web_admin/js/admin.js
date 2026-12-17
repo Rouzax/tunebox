@@ -11,6 +11,7 @@ import {render as renderHistory} from './history.js';
 import {qrMatrix, qrSvg} from './qr.js';
 import {render as renderSettings} from './settings.js';
 import {render as renderStations} from './stations.js';
+import {render as renderPlayed} from './played.js';
 import {render as renderUsage} from './usage.js';
 import {decodeHashPart, invalidText, saveMessage, tickets} from './state.js';
 
@@ -34,6 +35,7 @@ const ERRORS = {
     logo_store_full: 'Uploaded logos have reached their 100 MB limit. A logo that no station and no history entry uses is removed at a restart once it is a day old.',
     disk_low: 'The disk tunebox keeps its data on is almost full, so nothing was saved. Free some space and try again.',
     logo_store_failed: 'tunebox cannot store the image right now. Check the free disk space.',
+    plays_unavailable: 'tunebox cannot read its play log right now.',
     usage_unavailable: 'tunebox cannot read its usage data right now.',
     search_running: 'A search is running. Wait for it and try again.',
     too_many_searches: 'Searches are used up for this minute. Try again shortly.',
@@ -381,6 +383,8 @@ function route() {
         renderSettings(view, ctx);
     } else if (name === 'usage') {
         renderUsage(view, ctx);
+    } else if (name === 'played') {
+        renderPlayed(view, ctx);
     } else if (name === 'covers') {
         renderCovers(view, ctx);
     } else if (name === 'health') {

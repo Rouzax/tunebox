@@ -59,6 +59,7 @@ from tunebox.logs import event
 from tunebox.pacer import Busy
 from tunebox.paths import inside
 from tunebox.pin import PIN_MAX, PIN_MIN, Pin, PinError, PinStale, read_cookie
+from tunebox.playlog import PlayFilter, PlayLog
 from tunebox.rulecheck import check_new, lint_new
 from tunebox.sessions import KNOWN_S, Gate
 from tunebox.settings import (
@@ -284,6 +285,7 @@ class Admin:
         logos: Logos | None = None,
         usage: Usage | None = None,
         covers: CoverPanel | None = None,
+        plays: PlayLog | None = None,
         health: HealthChecks | None = None,
         clock: Callable[[], float] = time.time,
         monotonic: Callable[[], float] = time.monotonic,
@@ -304,6 +306,7 @@ class Admin:
         self._free = free_space
         self._usage = usage
         self._covers = covers
+        self._plays = plays
         self._health = health
         self._checks = checks
         self._origin = config.public_origin
@@ -379,6 +382,8 @@ class Admin:
             ),
             # The button reaches only saved addresses and answers fixed reason
             # codes, never another server's words: a session is enough.
+            ("GET", "plays"): Route(self._plays_list),
+            ("GET", "plays/csv"): Route(self._plays_csv),
             ("GET", "health"): Route(self._checking(self._health_page)),
             ("GET", "health/count"): Route(self._checking(self._health_count), touch=False),
             ("GET", "health/covers"): Route(self._checking(self._health_covers)),
@@ -1177,6 +1182,32 @@ class Admin:
             return _json(429, {"error": "health_too_soon", "retry_s": asked.retry_s}, retry)
         return _error(503, "health_stopped")
 
+    def _plays_list(self, request: Request, _session: Session) -> Response:
+        if self._plays is None:
+            return _error(404, "not_found")
+        asked = _play_query(request)
+        if asked is None:
+            return _error(400, "bad_request")
+        return _json(200, self._plays.page(*asked))
+
+    def _plays_csv(self, request: Request, _session: Session) -> Response:
+        if self._plays is None:
+            return _error(404, "not_found")
+        asked = _play_query(request)
+        if asked is None:
+            return _error(400, "bad_request")
+        text = self._plays.csv(asked[0])
+        if text is None:
+            return _error(503, "plays_unavailable")
+        day = time.strftime("%Y-%m-%d", time.gmtime(self._clock()))
+        return Response(
+            200,
+            # With the byte order mark, by which Excel knows UTF-8.
+            text.encode("utf-8-sig"),
+            "text/csv; charset=utf-8",
+            (("Content-Disposition", f'attachment; filename="tunebox-plays-{day}.csv"'),),
+        )
+
     def _covers_list(self, request: Request, _session: Session, covers: CoverPanel) -> Response:
         query = _query(request)
         if query is None:
@@ -1449,10 +1480,37 @@ def _cursor(text: str) -> tuple[int, str] | None:
     return (value, key) if colon and key and value is not None else None
 
 
-def _query(request: Request) -> dict[str, str] | None:
+_PLAY_FIELDS = frozenset(("channel", "from", "to", "q", "credited", "after"))
+
+
+def _play_query(request: Request) -> tuple[PlayFilter, tuple[int, int] | None] | None:
+    """The Played page's filter and cursor (<ms>:<row>); None when a field
+    is unknown or does not parse."""
+    query = _query(request, len(_PLAY_FIELDS))
+    if query is None or not query.keys() <= _PLAY_FIELDS:
+        return None
+    numbers = {name: _uint(query[name]) for name in ("from", "to") if name in query}
+    text = query.get("q", "")
+    credited = query.get("credited", "0")
+    if None in numbers.values() or len(text) > TEXT_MAX or credited not in ("0", "1"):
+        return None
+    after = None
+    if "after" in query:
+        at, _, row = query["after"].partition(":")
+        moment, number = _uint(at), _uint(row)
+        if moment is None or number is None:
+            return None
+        after = (moment, number)
+    wanted = PlayFilter(
+        query.get("channel"), numbers.get("from"), numbers.get("to"), text, credited == "1"
+    )
+    return wanted, after
+
+
+def _query(request: Request, fields_max: int = 4) -> dict[str, str] | None:
     """The query's fields, or None when it has too many or names one twice."""
     try:
-        fields = urllib.parse.parse_qs(request.query, max_num_fields=4)
+        fields = urllib.parse.parse_qs(request.query, max_num_fields=fields_max)
     except ValueError:
         return None
     if any(len(values) != 1 for values in fields.values()):
