@@ -26,8 +26,10 @@ PAGE = 100
 # The newest plays a file holds: the whole answer is built in memory.
 CSV_MAX = 100_000
 
-# Where a cell can start, before a sign that makes it a formula.
-_FORMULA = re.compile(r"((?:^|[;\t\r\n])\s*)(?=[=+\-@])|^(?=[\t\r])")
+# Where a cell can start, before a sign that makes it a formula. Quotes may
+# stand between: a spreadsheet that splits inside a quoted text reads the
+# quotes after the split as the cell's own and drops them.
+_FORMULA = re.compile(r"""(^|[;\t\r\n])(?=[\s"]*[=+\-@])|^(?=[\t\r])""")
 
 _Row = tuple[int, str, int, str, str, str | None]
 
@@ -142,7 +144,7 @@ def csv_safe(text: str) -> str:
     that starts with one of these signs as a formula, also from a CSV file.
     One that splits on semicolons or tabs, as Excel does in much of Europe,
     starts a cell after each of those too."""
-    return _FORMULA.sub(r"\1'", text)
+    return _FORMULA.sub(lambda start: (start[1] or "") + "'", text)
 
 
 def _folded(text: str) -> str:
