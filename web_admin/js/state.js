@@ -379,9 +379,9 @@ export function historyTarget(kind, target) {
 }
 
 // The name the server gave an exported file, for saving it.
-export function exportName(disposition) {
+export function exportName(disposition, fallback) {
     const found = /filename="([^"]+)"/.exec(disposition || '');
-    return found ? found[1] : 'tunebox.toml';
+    return found ? found[1] : fallback || 'tunebox.toml';
 }
 
 export function historyLabel(kind, target) {

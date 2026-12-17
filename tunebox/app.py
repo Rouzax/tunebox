@@ -34,6 +34,7 @@ from tunebox.logos import Logos, group_key
 from tunebox.logs import add_file, configure, event
 from tunebox.netguard import Guard
 from tunebox.pin import Pin
+from tunebox.playlog import PlayLog
 from tunebox.rulecheck import stored_refusals
 from tunebox.runtime import Runtime
 from tunebox.server import TuneboxServer
@@ -47,6 +48,7 @@ from tunebox.streamcheck import (
     StreamChecks,
     guarded_feed,
 )
+from tunebox.tracks import Rules
 from tunebox.usage import Usage
 from tunebox.usagecore import FLUSH_S
 
@@ -182,6 +184,10 @@ def main() -> int:
             start_delay_s=_knob("TUNEBOX_HEALTH_START_S", START_DELAY_S),
             retry_delay_s=_knob("TUNEBOX_HEALTH_RETRY_S", RETRY_DELAY_S),
         )
+
+        def live_rules() -> dict[str, Rules]:
+            return {i: c.config.rules for i, c in runtime.snapshot.channels.items()}
+
         cover_panel = CoverPanel(
             fixes,
             covers,
@@ -189,7 +195,7 @@ def main() -> int:
             cover_files,
             blobs,
             CoverSearch(catalogs, accounts.server_key),
-            rules=lambda: {i: c.config.rules for i, c in runtime.snapshot.channels.items()},
+            rules=live_rules,
         )
         admin = Admin(
             accounts,
@@ -203,6 +209,7 @@ def main() -> int:
             free_space=free_space,
             usage=usage,
             covers=cover_panel,
+            plays=PlayLog(store, live_rules),
             health=health,
             apply=runtime.apply,
             samples=lambda: [

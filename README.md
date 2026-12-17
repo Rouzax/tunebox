@@ -779,6 +779,36 @@ If a flood of made-up devices reaches the daily limits (10,000 new visits,
 devices and sessions a day), the rest of that day is not stored; sessions
 of devices you have named are always stored.
 
+### Played
+
+The **Played** page lists every song tunebox logged in the last 90 days,
+newest first: when it started, the station, the artist and the title as the
+station sent them, and who played it when the title says so ("Played by").
+**More** shows the next 100. You can narrow the list by station, by day, by
+words in the artist or title, and to only the plays with a "Played by".
+The page is part of the admin panel; tunebox keeps the log with the panel
+off too.
+
+What is in it depends on the station. A station with **Always poll** on is
+logged completely; any other is logged only around the times someone
+listens, because tunebox does not read its feed otherwise. Turn on **Always
+poll** in the station's form to log it all day. Show markers and jingles
+(what the station's `station_id` rule matches) are left out.
+
+**Download as CSV** saves the plays the filters select, for a spreadsheet or
+your own analysis: `played_at_utc`, `station` (its `id`), `artist`, `title`,
+`played_by`. Texts with a comma or a quote in them are quoted, and accents
+and other scripts are kept (UTF-8, marked so that Excel sees it). The file
+holds at most the newest 100,000 plays; choose a station or a day for older
+ones. A text that starts with `=`, `+`, `-` or `@` gets a `'` in front, so
+that no spreadsheet runs it as a formula; so does such a sign right after a
+semicolon, where Excel starts a new cell in much of Europe. If a spreadsheet
+puts everything in one column, it expects another separator: import the file
+and choose the comma.
+
+The log is in `data/tunebox.db` and takes about 5 MB for each station that
+is always polled. Plays older than 90 days are removed once a day.
+
 ### Covers
 
 tunebox looks up each song's cover by itself (see

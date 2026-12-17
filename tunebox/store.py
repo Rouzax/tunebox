@@ -654,6 +654,18 @@ class Store:
         names = tuple(cast("list[str]", json.loads(artists)))
         return Track("track", artist, names, title, title, None, last_at, key)
 
+    @property
+    def on_disk(self) -> bool:
+        """False for the in-memory store."""
+        return self._path is not None
+
+    def reader(self) -> sqlite3.Connection:
+        """A read-only connection of the caller's own, for an on-disk store.
+        Raises sqlite3.Error; the caller closes it."""
+        if self._path is None:
+            raise sqlite3.OperationalError("the store is in memory")
+        return sqlite3.connect(self._path.resolve().as_uri() + "?mode=ro", uri=True)
+
     def heard_songs(self, since_ms: int) -> list[HeardSong] | None:
         """The panel's list, on a read-only connection of its own so it
         never waits for (or holds up) the store's lock. None on the
@@ -661,12 +673,10 @@ class Store:
         Raises HeardUnreadable when the file cannot be read now; that is
         logged as cover_list_unreadable on every failure and leaves the
         one-shot store_unavailable to the store's own connection."""
-        if self._path is None:
+        if not self.on_disk:
             return None
         try:
-            with contextlib.closing(
-                sqlite3.connect(self._path.resolve().as_uri() + "?mode=ro", uri=True)
-            ) as db:
+            with contextlib.closing(self.reader()) as db:
                 rows = db.execute(_HEARD, (since_ms,)).fetchall()
         except sqlite3.Error as error:
             event(log, logging.WARNING, "cover_list_unreadable", error=str(error))

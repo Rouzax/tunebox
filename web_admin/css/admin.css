@@ -629,6 +629,62 @@ button.link {
     padding-top: 0.5rem;
 }
 
+/* The Played page. */
+
+.played-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+.played-page > * {
+    margin: 0;
+}
+
+.play-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: end;
+}
+
+.play-filters .check {
+    align-self: end;
+    padding-bottom: 0.6rem;
+}
+
+.play-list {
+    list-style: none;
+    padding: 0;
+}
+
+.play-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.75rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.play-song,
+.play-by {
+    flex-basis: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* One line a play where there is room: time, station, song. */
+@media (min-width: 48rem) {
+    .play-row {
+        display: grid;
+        grid-template-columns: 9.5rem 10rem minmax(0, 1fr);
+    }
+
+    .play-by {
+        grid-column: 3;
+    }
+}
+
 /* The Covers page. */
 
 .covers-page {
