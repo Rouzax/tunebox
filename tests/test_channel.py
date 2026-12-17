@@ -1,6 +1,8 @@
+import contextlib
 import dataclasses
 import itertools
 import logging
+import sqlite3
 import threading
 import time
 from collections.abc import Generator
@@ -662,3 +664,15 @@ def test_liveness_for_the_health_page() -> None:
     assert after.last_change == 4_000
     # status() keeps the shape /api/status serves.
     assert set(channel.status()) == {"last_poll_ok", "stale_since", "active"}
+
+
+def test_each_new_play_reaches_the_play_log_once(tmp_path: Path) -> None:
+    source = FakeSource()
+    source.responses = [[OLD], [NEW, OLD]]
+    store = Store(tmp_path / "t.db")
+    channel, _, _ = make(source, Clock(1_300_000), store=store)
+    channel.poll_once()
+    channel.poll_once()
+    with contextlib.closing(sqlite3.connect(tmp_path / "t.db")) as db:
+        rows = db.execute("SELECT channel, title FROM plays ORDER BY started_at").fetchall()
+    assert [title for _, title in rows] == [OLD.title, NEW.title]

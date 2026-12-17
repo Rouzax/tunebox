@@ -14,6 +14,7 @@ from typing import Any, Literal, cast
 
 from tunebox.http import HttpError, HttpGet
 from tunebox.logs import event
+from tunebox.loosematch import loose_match, mashup, queries
 from tunebox.matching import (
     Candidate,
     artists_match,
@@ -164,9 +165,13 @@ class Catalogs:
 
     def find(self, track: Track) -> Found | None:
         failures: list[str] = []
+        search = _DeezerSearch(self, failures)
         found = (
-            self._deezer_song(track, failures)
+            _album(self._deezer_match(track, search))
             or self._itunes_song(track, failures)
+            # Last, so a looser comparison never replaces a cover the strict
+            # one finds in either catalogue.
+            or _album(self._deezer_loose_match(track, search))
             or self._artist_photo(track, failures, {})
         )
         if found is None and failures:
@@ -183,7 +188,7 @@ class Catalogs:
         # Each artist's release covers, asked once per search: a refused song
         # picture leads to the name search, which often finds the same artist.
         releases: dict[str, frozenset[str] | None] = {}
-        song = self._deezer_match(track, failures)
+        song = self._deezer_match(track, _DeezerSearch(self, failures))
         # Deezer may list a song under its second artist; the photo is of
         # the first-named one, as the name search would choose.
         lead = lead_artist(track.artists[0])
@@ -322,55 +327,44 @@ class Catalogs:
             return {}
         return result
 
-    def _deezer_song(self, track: Track, failures: list[str]) -> Found | None:
-        found = self._deezer_match(track, failures)
-        if found is None:
-            return None
-        return Found(found.image, "album", f"deezer: {found.artist} - {found.title}")
-
-    def _deezer_match(self, track: Track, failures: list[str]) -> Candidate | None:
+    def _deezer_match(self, track: Track, search: _DeezerSearch) -> Candidate | None:
         names = search_names(track.artists)
         first, base = track.artists[0], base_title(track.title)
-        queries = [f'artist:"{first}" track:"{track.title}"']
+        asked = [f'artist:"{first}" track:"{track.title}"']
         if base != track.title:
-            queries.append(f'artist:"{first}" track:"{base}"')
+            asked.append(f'artist:"{first}" track:"{base}"')
         # A duet sent as one name ("AVICII & ALOE BLACC") is searched loosely
         # by its first-named artist first: on the full name Deezer ranks
         # songs by the second-named one, covers and tributes highest.
         lead = lead_artist(first)
-        queries.extend(dict.fromkeys((f"{lead} {base}", f"{first} {base}")))
-        # Deezer's search names no album's artist; an album is asked once
-        # per search however many queries list it.
-        owners: dict[str, str] = {}
-
-        def owner(candidate: Candidate) -> str:
-            if not candidate.album_id:
-                return ""
-            if candidate.album_id not in owners:
-                # An unanswered lookup leaves the owner unknown; the song's
-                # own search did not fail.
-                album = self.deezer_album(candidate.album_id, [])
-                owners[candidate.album_id] = album.artist if album is not None else ""
-            return owners[candidate.album_id]
-
-        for q in queries:
-            url = f"{self._deezer_api}/search?" + urllib.parse.urlencode({"q": q, "limit": 10})
-            data = self._json(url, self._deezer, failures)
-            candidates = [
-                Candidate(
-                    _text(i, "artist", "name"),
-                    _text(i, "title"),
-                    _text(i, "album", "cover_xl"),
-                    _text(i, "album", "title"),
-                    _text(i, "artist", "picture_xl"),
-                    _id(i, "artist", "id"),
-                    album_id=_id(i, "album", "id"),
-                )
-                for i in _items(data, "data")
-            ]
-            if found := best_match(names, track.title, candidates, owner):
+        asked.extend(dict.fromkeys((f"{lead} {base}", f"{first} {base}")))
+        for q in asked:
+            if found := best_match(names, track.title, search.songs(q), search.owner):
                 return found
         return None
+
+    def _deezer_loose_match(self, track: Track, search: _DeezerSearch) -> Candidate | None:
+        if mashup(track.title):
+            return None
+        for q in queries(track.artists, track.title):
+            if found := loose_match(track.artists, track.title, search.songs(q), search.owner):
+                return found
+        return None
+
+    def deezer_songs(self, query: str, failures: list[str]) -> list[Candidate]:
+        url = f"{self._deezer_api}/search?" + urllib.parse.urlencode({"q": query, "limit": 10})
+        return [
+            Candidate(
+                _text(i, "artist", "name"),
+                _text(i, "title"),
+                _text(i, "album", "cover_xl"),
+                _text(i, "album", "title"),
+                _text(i, "artist", "picture_xl"),
+                _id(i, "artist", "id"),
+                album_id=_id(i, "album", "id"),
+            )
+            for i in _items(self._json(url, self._deezer, failures), "data")
+        ]
 
     def _itunes_song(self, track: Track, failures: list[str]) -> Found | None:
         names = search_names(track.artists)
@@ -445,6 +439,38 @@ class Catalogs:
             releases[artist_id] = self.release_covers(artist_id, failures)
         covers = releases[artist_id]
         return covers is not None and picture_id not in covers
+
+
+class _DeezerSearch:
+    """One song's search: no query and no album is asked twice in it."""
+
+    def __init__(self, catalogs: Catalogs, failures: list[str]) -> None:
+        self._catalogs = catalogs
+        self._failures = failures
+        self._songs: dict[str, list[Candidate]] = {}
+        self._owners: dict[str, str] = {}
+
+    def songs(self, query: str) -> list[Candidate]:
+        if query not in self._songs:
+            self._songs[query] = self._catalogs.deezer_songs(query, self._failures)
+        return self._songs[query]
+
+    def owner(self, candidate: Candidate) -> str:
+        """Whose album it is ("" when unknown): Deezer's search does not say."""
+        if not candidate.album_id:
+            return ""
+        if candidate.album_id not in self._owners:
+            # An unanswered lookup leaves the owner unknown; the song's own
+            # search did not fail.
+            album = self._catalogs.deezer_album(candidate.album_id, [])
+            self._owners[candidate.album_id] = album.artist if album is not None else ""
+        return self._owners[candidate.album_id]
+
+
+def _album(song: Candidate | None) -> Found | None:
+    if song is None:
+        return None
+    return Found(song.image, "album", f"deezer: {song.artist} - {song.title}")
 
 
 def _error_code(error: object) -> int | None:

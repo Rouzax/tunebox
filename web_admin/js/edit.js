@@ -13,8 +13,9 @@ const NUMBERS = {
 const SOURCE_LABELS = {mount: 'Mount', station: 'Qmusic station', site: 'NPO site'};
 const RULES = {
     station_id: ['Station-ID pattern', 'Titles matching this are jingles, not tracks.'],
-    played_by: ['Played-by pattern', 'Needs a group: the part to keep, e.g. \\s*\\(Played by ([^)]*)\\)\\s*$'],
+    played_by: ['Played-by pattern', 'Needs a group: the part to keep, e.g. (?i)\\s*\\(Played by ([^)]*)(?:\\).*)?$'],
     badge: ['Badge pattern', 'Needs a group: the first group that matches is shown before the title, and the match leaves it, e.g. ^(#\\d+)\\s+ for a chart position.'],
+    no_cover: ['No-cover pattern', 'Matched against "artist - title". A match gets no song cover, only the artist\'s photo, e.g. (^| - )Live from for live sets.'],
     artist_separator: ['Artist separator', 'Between artists in the feed; a comma when empty.'],
 };
 

@@ -56,6 +56,17 @@ CREATE TABLE IF NOT EXISTS heard (
 CREATE INDEX IF NOT EXISTS heard_last ON heard(last_at);
 -- heard_track by photo key, newest first: an undo of a photo fix.
 CREATE INDEX IF NOT EXISTS heard_photo ON heard(photo_key, last_at);
+-- Every play with the title as the station sent it, outside the numbered
+-- migrations: the material to study "Played by" credits with.
+CREATE TABLE IF NOT EXISTS plays (
+    channel TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    artist TEXT NOT NULL,
+    title TEXT NOT NULL,
+    played_by TEXT,
+    PRIMARY KEY (channel, started_at, artist, title)
+);
+CREATE INDEX IF NOT EXISTS plays_started ON plays(started_at);
 -- The health check's latest result per station item, outside the numbered
 -- migrations; the version is in the name, and _open drops a health table
 -- of any other version, so a new shape starts empty.
@@ -102,6 +113,8 @@ def _drop_old_health(db: sqlite3.Connection) -> None:
 
 # The panel lists the songs of this many days; older heard rows go daily.
 HEARD_KEEP_MS = 30 * 86_400_000
+# How long the play log goes back.
+PLAYS_KEEP_MS = 90 * 86_400_000
 
 _HEARD = """
 WITH kept AS (SELECT * FROM heard WHERE last_at >= ?),
@@ -175,6 +188,12 @@ class HeardSong:
     last_at: int
     cover: CoverDecision | None
     photo: CoverDecision | None
+
+    def track(self) -> Track:
+        """What a search for the song needs."""
+        return Track(
+            "track", self.artist, self.artists, self.title, self.title, None, self.last_at, self.key
+        )
 
 
 @dataclass(frozen=True)
@@ -415,6 +434,31 @@ class Store:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 self._report(error)
+
+    def record_plays(self, channel: str, tracks: Sequence[Track]) -> None:
+        """Station IDs too. A play already logged (a feed read again after a
+        restart) is left as it is."""
+        rows = [(channel, t.started_at, t.artist, t.full_title, t.played_by) for t in tracks]
+        with self._lock:
+            try:
+                self._db.execute("BEGIN")
+                self._db.executemany("INSERT OR IGNORE INTO plays VALUES (?, ?, ?, ?, ?)", rows)
+                self._db.execute("COMMIT")
+            except sqlite3.Error as error:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                self._report(error)
+
+    def prune_plays(self, older_than_ms: int) -> int:
+        with self._lock:
+            try:
+                cursor = self._db.execute(
+                    "DELETE FROM plays WHERE started_at < ?", (older_than_ms,)
+                )
+            except sqlite3.Error as error:
+                self._report(error)
+                return 0
+        return cursor.rowcount
 
     def prune_heard(self, older_than_ms: int) -> int:
         with self._lock:

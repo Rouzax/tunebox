@@ -1,6 +1,8 @@
+import re
+
 import pytest
 
-from tests.fakes import OWR_RULES, RULES, fixture_rows, make_track, owr_top30
+from tests.fakes import OWR_NO_COVER, OWR_RULES, RULES, fixture_rows, make_track, owr_top30
 from tunebox.tracks import MAX_TITLE, RawEntry, Rules, clean, norm, reclean
 
 
@@ -165,3 +167,71 @@ def test_reclean_reads_a_track_with_new_rules() -> None:
     jingle = clean(RawEntry("", "RECAP 20-11", 5), RULES, 5)
     assert jingle.kind == "track"
     assert reclean(jingle, OWR_RULES).kind == "station_id"
+
+
+OWR_LIVE = re.compile(OWR_NO_COVER)
+
+
+@pytest.mark.parametrize(
+    ("artist", "title", "expected"),
+    [
+        ("AFROJACK", "Live from Tomorrowland Thailand", True),
+        ("", "Live from Tomorrowland Thailand", True),
+        ("Recap 210", "202", True),
+        ("ID2", "ID2", True),
+        ("VINTAGE CULTURE", "ID1", True),
+        ("FISHER", "Stay", False),
+        ("JAZZY", "Live from the heart", False),
+        ("ID", "Idol", False),
+    ],
+)
+def test_no_cover_is_matched_against_artist_and_title(
+    artist: str, title: str, expected: bool
+) -> None:
+    track = clean(RawEntry(artist, title, 1), Rules(no_cover=OWR_LIVE), 1)
+    assert track.no_cover is expected
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "E2030 MAI Kevin De Vries 11 Dec 2026",
+        "E1530 CH02 23 Oct 2026",
+        "A1200 500OTY 14 Dec 2026 M11 VO",
+        "C0900 10 Jun 2026 M14 INSTR",
+        "Recap 290 -281",
+        "RECAP 20-11",
+        "ID2 -ID2",
+    ],
+)
+def test_owr_show_markers_are_station_ids(title: str) -> None:
+    assert clean(RawEntry("", title, 1), OWR_RULES, 1).kind == "station_id"
+
+
+@pytest.mark.parametrize("title", ["PRYDA -Glimma", "NICKY ROMERO, Toulouse (Tommy Trash Remix)"])
+def test_owr_songs_without_an_artist_stay_songs(title: str) -> None:
+    assert clean(RawEntry("", title, 1), OWR_RULES, 1).kind == "track"
+
+
+@pytest.mark.parametrize(
+    ("raw", "title", "played_by"),
+    [
+        ("Aria (Played By Argy Freedom TML 24)", "Aria", "Argy Freedom TML 24"),
+        (
+            "Fade (Alesso Mashup) (Played by Alesso",
+            "Fade (Alesso Mashup)",
+            "Alesso",
+        ),
+        (
+            "Woops (Played by Nico Moreno TMLS 25) CLEAN",
+            "Woops",
+            "Nico Moreno TMLS 25",
+        ),
+        ("Stay (Extended Mix)", "Stay (Extended Mix)", None),
+    ],
+)
+def test_owr_played_by_in_the_forms_the_station_sends(
+    raw: str, title: str, played_by: str | None
+) -> None:
+    track = clean(RawEntry("A", raw, 1), OWR_RULES, 1)
+    assert (track.title, track.played_by) == (title, played_by)

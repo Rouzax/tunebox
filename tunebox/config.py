@@ -568,7 +568,7 @@ def _source(table: dict[str, Any], where: str) -> SourceConfig:
 
 
 # The rule keys that hold a regular expression; rulecheck guards exactly these.
-PATTERN_RULES = ("station_id", "played_by", "badge")
+PATTERN_RULES = ("station_id", "played_by", "badge", "no_cover")
 
 
 def _rules(table: dict[str, Any], where: str) -> Rules:

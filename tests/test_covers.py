@@ -2,6 +2,7 @@ import itertools
 import logging
 import threading
 from collections.abc import Callable, Generator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from tunebox.coverfiles import CoverFiles, SaveResult, name_for
 from tunebox.coverfix import Fix
 from tunebox.covers import HISTORY, NOW, CoverService
 from tunebox.http import HttpError
-from tunebox.store import CoverDecision, Store
+from tunebox.store import CoverDecision, Outcome, Store
 from tunebox.tracks import Track
 
 DAY = 86400.0
@@ -72,6 +73,7 @@ def service(
     fixes: FakeFixes | None = None,
     blobs: Path | None = None,
     rules_since: float = 0.0,
+    unfound_since: float = 0.0,
 ) -> CoverService:
     files = CoverFiles(folder or fresh_folder(), free=lambda: None, clock=lambda: now[0])
     return CoverService(
@@ -84,6 +86,7 @@ def service(
         fixes=fixes,
         blob_path=(lambda ref: blob_file(blobs, ref)) if blobs else None,
         rules_since=rules_since,
+        unfound_since=unfound_since,
     )
 
 
@@ -1379,3 +1382,63 @@ def test_a_search_queued_before_a_fix_never_runs(tmp_path: Path) -> None:
     assert store.get_cover(SONG.key) is None
     assert fetch.urls == [FIX_URL.replace("/1000x1000-", "/600x600-")]
     store.close()
+
+
+def test_a_song_that_gets_no_cover_is_only_looked_up_for_its_photo() -> None:
+    songs = Finder(Found(URL, "album", "deezer: wrong"))
+    photos = Finder(Found(URL2, "artist", "deezer artist: Afrojack"))
+    covers = service(songs, [1000.0], photos=photos)
+    track = replace(make_track("AFROJACK", "Live from Tomorrowland"), no_cover=True)
+    covers.request(track, NOW)
+    drain(covers)
+    cover = covers.lookup(track)
+    assert cover is not None and cover.kind == "artist"
+    assert songs.calls == []
+
+
+def heard_store(tmp_path: Path, outcome: Outcome, title: str = "Stay") -> tuple[Store, Track]:
+    """A song heard and decided at 1000 s."""
+    store = Store(tmp_path / "t.db")
+    track = make_track(title=title)
+    store.record_heard("owr", [track])
+    store.put_cover(
+        CoverDecision(track.key, outcome, None if outcome == "miss" else URL, "m", 1000.0)
+    )
+    return store, track
+
+
+@pytest.mark.parametrize("outcome", ["artist", "miss"])
+def test_a_recheck_searches_unfound_songs_once(tmp_path: Path, outcome: Outcome) -> None:
+    store, track = heard_store(tmp_path, outcome)
+    finder = Finder(None)
+    covers = service(finder, [2000.0], store=store, unfound_since=1500.0)
+    songs = store.heard_songs(0) or []
+    assert covers.recheck(songs) == 1
+    drain(covers)
+    assert finder.calls == [track.title]
+    assert covers.recheck(store.heard_songs(0) or []) == 0
+
+
+def test_a_recheck_leaves_covers_newer_answers_and_mashups(tmp_path: Path) -> None:
+    cases: list[tuple[str, Outcome, str, float]] = [
+        ("cover", "cover", "Stay", 1500.0),
+        ("newer", "miss", "Stay", 500.0),
+        ("mashup", "artist", "Blame Vs Calling", 1500.0),
+    ]
+    for name, outcome, title, since in cases:
+        folder = tmp_path / name
+        folder.mkdir()
+        store, _ = heard_store(folder, outcome, title)
+        covers = service(Finder(None), [2000.0], store=store, unfound_since=since)
+        assert covers.recheck(store.heard_songs(0) or []) == 0, name
+
+
+def test_a_playing_song_goes_before_the_recheck(tmp_path: Path) -> None:
+    store, track = heard_store(tmp_path, "miss")
+    finder = Finder(None)
+    covers = service(finder, [2000.0], store=store, unfound_since=1500.0)
+    covers.recheck(store.heard_songs(0) or [])
+    playing = make_track("JAZZY", "My People")
+    covers.request(playing, NOW)
+    drain(covers)
+    assert finder.calls == [playing.title, track.title]

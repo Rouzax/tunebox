@@ -137,11 +137,22 @@ def best_match(
         for c in candidates
         if c.image and titles_match(title, c.title) and artists_match(artists, c.artist)
     ]
+    return pick(acceptable, lambda c: (compiled(c), norm(c.title) != exact), owner)
+
+
+def pick(
+    acceptable: list[Candidate],
+    rank: Callable[[Candidate], tuple[int, ...]],
+    owner: Callable[[Candidate], str] | None,
+) -> Candidate | None:
+    """The lowest-ranked of candidates that are all the song. An album owner
+    names as someone else's ranks again, now as a compilation. Takes over
+    the list."""
     checks = 0
     while acceptable:
         # min() keeps the first of equals: within a rank the catalogue's own
         # order decides.
-        top = min(acceptable, key=lambda c: (compiled(c), norm(c.title) != exact))
+        top = min(acceptable, key=rank)
         if (
             owner is None
             or checks == OWNER_CHECKS

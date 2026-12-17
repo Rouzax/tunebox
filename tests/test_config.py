@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from tests.fakes import OWR_BADGE, OWR_STATION_ID
+from tests.fakes import OWR_BADGE, OWR_NO_COVER, OWR_PLAYED_BY, OWR_STATION_ID
 from tunebox import config
 from tunebox.config import (
     AdminConfig,
@@ -229,6 +229,8 @@ def test_example_station_list_loads() -> None:
         rules = channel.rules
         assert rules.station_id and rules.station_id.pattern == OWR_STATION_ID
         assert rules.badge and rules.badge.pattern == OWR_BADGE
+        assert rules.played_by and rules.played_by.pattern == OWR_PLAYED_BY
+        assert rules.no_cover and rules.no_cover.pattern == OWR_NO_COVER
     text = STATIONS.read_text(encoding="utf-8")
     # Copied from an LMS favorites list: none of its TuneIn tracking parameters.
     assert "serial=" not in text and "partnerId" not in text
