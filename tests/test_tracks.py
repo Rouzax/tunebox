@@ -235,3 +235,10 @@ def test_owr_played_by_in_the_forms_the_station_sends(
 ) -> None:
     track = clean(RawEntry("A", raw, 1), OWR_RULES, 1)
     assert (track.title, track.played_by) == (title, played_by)
+
+
+def test_the_no_cover_rule_reads_no_more_text_than_the_rule_check_tried() -> None:
+    rules = Rules(no_cover=re.compile("live set$"))
+    long_artist = clean(RawEntry("A" * 5_000_000, "live set", 1), rules, 1)
+    assert long_artist.no_cover is False
+    assert clean(RawEntry("A", "live set", 1), rules, 1).no_cover is True

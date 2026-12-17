@@ -148,7 +148,10 @@ def clean(raw: RawEntry, rules: Rules, seen_at_ms: int) -> Track:
 def is_no_cover(rules: Rules, artist: str, title: str) -> bool:
     if rules.no_cover is None:
         return False
-    return bool(rules.no_cover.search(f"{artist} - {title}" if artist else title))
+    # The artist has no length limit of its own, and the rule check vouches
+    # for a pattern on texts up to MAX_TITLE only.
+    text = f"{artist} - {title}" if artist else title
+    return bool(rules.no_cover.search(text[:MAX_TITLE]))
 
 
 def reclean(track: Track, rules: Rules) -> Track:
