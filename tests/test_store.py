@@ -359,3 +359,33 @@ def test_a_failed_play_log_write_is_reported_and_leaves_the_links_known(
     assert store.prune_plays(5_000) == 0
     assert [r.getMessage() for r in caplog.records] == ["store_unavailable"]
     assert store.cover_links() == set()
+
+
+def test_cover_details_are_kept_per_image_until_they_are_old(tmp_path: Path) -> None:
+    store = Store(tmp_path / "tunebox.db")
+    store.put_details("https://x/1.jpg", "one", 10.0)
+    store.put_details("https://x/1.jpg", "newer", 20.0)
+    store.put_details("https://x/2.jpg", "two", 5.0)
+    assert store.get_details("https://x/1.jpg") == "newer"
+    assert store.prune_details(10.0) == 1
+    assert store.get_details("https://x/2.jpg") is None
+
+
+def test_found_covers_name_each_image_and_its_match(tmp_path: Path) -> None:
+    store = Store(tmp_path / "tunebox.db")
+    store.put_cover(CoverDecision("a|b", "cover", "https://x/1.jpg", "deezer: A - B", 1.0))
+    store.put_cover(CoverDecision("c|d", "miss", None, None, 1.0))
+    assert store.found_covers() == [("https://x/1.jpg", "deezer: A - B")]
+
+
+def test_details_that_cannot_be_stored_are_only_reported(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = Store(tmp_path / "tunebox.db")
+    with contextlib.closing(sqlite3.connect(tmp_path / "tunebox.db")) as db:
+        db.execute("DROP TABLE cover_details")
+        db.execute("DROP TABLE covers")
+    store.put_details("https://x/1.jpg", "one", 10.0)
+    assert store.get_details("https://x/1.jpg") is None
+    assert store.prune_details(10.0) == 0 and store.found_covers() == []
+    assert [r.getMessage() for r in caplog.records] == ["store_unavailable"]

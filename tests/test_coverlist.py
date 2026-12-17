@@ -70,6 +70,10 @@ def file_of(url: str) -> str:
     return f"{name_for(url)}.jpg"
 
 
+def shown(url: str, answer: Answer) -> Place:
+    return Place("shown", file_of(url), url, match=answer[2], at=1.0)
+
+
 def no_song(song: HeardSong) -> bool:
     return song.title.startswith("Live from")
 
@@ -132,11 +136,11 @@ def test_each_place_says_what_is_there(song: HeardSong, expected: list[str]) -> 
 
 def test_a_place_shows_its_own_image_only() -> None:
     (row,) = listed([heard(cover=COVER, photo=PHOTO)]).rows
-    assert row.cover == Place("shown", file_of(URL_A), URL_A)
-    assert row.photo == Place("shown", file_of(URL_B), URL_B)
+    assert row.cover == shown(URL_A, COVER)
+    assert row.photo == shown(URL_B, PHOTO)
     (row,) = listed([heard(cover=PHOTO)]).rows
     assert row.cover == Place("none")
-    assert row.photo == Place("shown", file_of(URL_B), URL_B)
+    assert row.photo == shown(URL_B, PHOTO)
 
 
 def test_an_image_counts_once_its_file_is_there() -> None:
@@ -158,11 +162,11 @@ def test_a_fix_shows_in_its_own_place() -> None:
     cover, photo = cover_fix(song.key, URL_C), cover_fix(song.photo_key, URL_C)
     files = (URL_A, URL_B, URL_C)
     (row,) = listed([song], [cover], files=files).rows
-    assert row.cover == Place("fix", file_of(URL_C), URL_C, cover)
+    assert row.cover == Place("fix", file_of(URL_C), URL_C, cover, None, cover.label, cover.set_at)
     assert row.photo is not None and row.photo.state == "shown"
     (row,) = listed([song], [photo], files=files).rows
     assert row.cover is not None and row.cover.state == "shown"
-    assert row.photo == Place("fix", file_of(URL_C), URL_C, photo)
+    assert row.photo == Place("fix", file_of(URL_C), URL_C, photo, None, photo.label, photo.set_at)
 
 
 @pytest.mark.parametrize(
@@ -172,8 +176,8 @@ def test_a_fix_not_yet_stored_keeps_the_automatic_image(failure: str | None, sta
     song = heard(cover=COVER, photo=PHOTO)
     fixes = [cover_fix(song.key, URL_C), cover_fix(song.photo_key, URL_C)]
     (row,) = listed([song], fixes, failure=failure).rows
-    assert row.cover == Place(state, file_of(URL_A), URL_A, fixes[0], failure)  # type: ignore[arg-type]
-    assert row.photo == Place(state, file_of(URL_B), URL_B, fixes[1], failure)  # type: ignore[arg-type]
+    assert row.cover == replace(shown(URL_A, COVER), state=state, fix=fixes[0], reason=failure)
+    assert row.photo == replace(shown(URL_B, PHOTO), state=state, fix=fixes[1], reason=failure)
     # With no automatic image of its own the cover place stays empty; the
     # photo is not a cover.
     song = heard(cover=PHOTO)

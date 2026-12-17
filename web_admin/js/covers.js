@@ -89,6 +89,39 @@ export function songName(row) {
     return [row.artist, row.title].filter(Boolean).join(' - ');
 }
 
+// 'YYYY-MM-DD' as the browser writes a day; new Date(text) would read it
+// as UTC and show the day before west of Greenwich.
+export function dayText(text) {
+    const [year, month, day] = text.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString();
+}
+
+// 'deezer artist: Jessica' as 'Jessica (Deezer)'.
+export function matchText(match) {
+    const found = /^(deezer|itunes)(?: artist)?: (.*)$/i.exec(match || '');
+    return found ? `${found[2]} (${found[1].toLowerCase() === 'itunes' ? 'iTunes' : 'Deezer'})` : match || '';
+}
+
+const KINDS = {single: 'Single', album: 'Album', ep: 'EP', compile: 'Compilation'};
+
+// The lines under a large image: first what tunebox knows itself, then what
+// the catalogue says; a line without a value is left out.
+export function detailRows(place, kind, details) {
+    const yours = place.state === 'fix';
+    const d = details || {};
+    return [
+        [yours ? 'Chosen by you' : 'Found as', matchText(place.match)],
+        [yours ? 'Set on' : 'Looked up', place.at ? new Date(place.at * 1000).toLocaleDateString() : ''],
+        [kind === 'cover' ? 'Album' : 'Artist', d.name],
+        ['Album artist', d.artist],
+        ['Type', KINDS[d.kind] || d.kind],
+        ['Released', d.released ? dayText(d.released) : ''],
+        ['Label', d.label],
+        ['Genre', d.genre],
+        ['Fans on Deezer', typeof d.fans === 'number' ? d.fans.toLocaleString() : ''],
+    ].filter(([, value]) => value);
+}
+
 export function searchText(row) {
     return `${row.artist} ${row.title}`.trim();
 }
@@ -181,10 +214,60 @@ export function render(root, ctx) {
         return el('div', {class: 'cover-place', 'data-place': kind, 'data-state': place.state},
             el('span', {class: 'cover-label'}, label),
             place.image
-                ? el('img', {src: place.image, alt: label, loading: 'lazy', width: '96', height: '96'})
+                ? el('button', {type: 'button', class: 'cover-open', 'aria-label': `Show the ${label.toLowerCase()} large`, onclick: () => enlarge(row, kind, label)},
+                    el('img', {src: place.image, alt: label, loading: 'lazy', width: '96', height: '96'}))
                 : el('span', {class: 'cover-empty'}, emptyText(place)),
             line ? el('span', {class: `cover-state state-${place.state}`}, line) : null,
             fix, undo);
+    }
+
+    // The image large, with what is known of it. The catalogue is asked
+    // once the dialog is open, so the image never waits for the answer.
+    function enlarge(row, kind, label) {
+        const place = row[kind];
+        const lines = el('dl', {class: 'cover-details'});
+        const note = el('p', {class: 'hint', role: 'status'}, 'Looking up details...');
+        const link = el('p', {hidden: true});
+        const show = (details) => lines.replaceChildren(...detailRows(place, kind, details).flatMap(
+            ([name, value]) => [el('dt', null, name), el('dd', null, value)]));
+        // Escape, focus kept inside and given back on close are the
+        // dialog element's own.
+        const dialog = el('dialog', {class: 'cover-large', 'aria-label': `${label}: ${songName(row)}`},
+            el('div', {class: 'cover-large-body'},
+                el('img', {src: place.image, alt: label}),
+                el('h3', null, songName(row)), el('p', {class: 'hint'}, label),
+                lines, note, link,
+                button('close', 'Close', () => dialog.close(), {class: 'quiet'})));
+        dialog.addEventListener('click', (event) => {
+            // The body fills the dialog, so only the backdrop is the
+            // dialog itself.
+            if (event.target === dialog) {
+                dialog.close();
+            }
+        });
+        dialog.addEventListener('close', () => dialog.remove());
+        show(null);
+        root.append(dialog);
+        dialog.showModal();
+        ctx.request('POST', 'covers/details', {image: place.image.split('/').pop()}).then((answer) => {
+            if (answer.status === 401) {
+                dialog.close();
+                return;
+            }
+            const details = answer.ok ? answer.data.details : null;
+            show(details);
+            if (details && details.link) {
+                link.replaceChildren(el('a', {href: details.link, target: '_blank', rel: 'noopener noreferrer'},
+                    `Open on ${details.source === 'itunes' ? 'Apple Music' : 'Deezer'}`));
+                link.hidden = false;
+            }
+            note.textContent = answer.status === 429 ? 'Too many lookups at once. Close this and try again in a minute.'
+                : !answer.ok || !answer.data.answered ? 'The catalogue did not answer; open the image again later for more.'
+                    : !details && place.match && matchText(place.match) !== place.match ? 'The catalogue no longer lists this image.'
+                        : '';
+        }).catch(() => {
+            note.textContent = 'Could not reach tunebox.';
+        });
     }
 
     function rowNode(row) {

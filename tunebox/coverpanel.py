@@ -11,7 +11,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from tunebox.blobs import BlobError, Blobs
-from tunebox.coverfiles import MAX_COVER, CoverFiles, sniff_cover
+from tunebox.coverdetails import from_json, to_json
+from tunebox.coverfiles import MAX_COVER, CoverFiles, name_for, sniff_cover
 from tunebox.coverfix import CoverFixes, Fix, is_photo_key
 from tunebox.coverlist import Place, Row, View, no_song_test, nothing_by_channel, song_list
 from tunebox.covers import CoverService
@@ -157,6 +158,36 @@ class CoverPanel:
     def image(self, name: str) -> Path | None:
         return self._files.file(name)
 
+    def details(self, name: str) -> dict[str, object] | None:
+        """What the catalogue says about the image of a cover-store file;
+        None when no fix and no decision names it. A full answer is kept,
+        so each image is asked about once. Raises Busy."""
+        known = self._named(name)
+        if known is None:
+            return None
+        link, match = known
+        stored = self._store.get_details(link)
+        found = from_json(stored) if stored is not None else None
+        answered = True
+        if found is None:
+            found, answered = self._search.details(link, match)
+            if found is not None and answered:
+                self._store.put_details(link, to_json(found), self._clock())
+        return {
+            "details": dataclasses.asdict(found) if found is not None else None,
+            "answered": answered,
+        }
+
+    def _named(self, name: str) -> tuple[str, str | None] | None:
+        """The link and match text of a cover-store file. The file name is
+        the link's hash, so only a link tunebox knows can be asked about."""
+        stem = name.partition(".")[0]
+        fixed = [(fix.value, fix.label) for fix in self._fixes.all() if fix.value is not None]
+        for link, match in (*fixed, *self._store.found_covers()):
+            if name_for(link) == stem:
+                return link, match
+        return None
+
     def _set(self, fix: Fix) -> None:
         # The map first: fix_set reads the fix it queues from it.
         self._fixes.set(fix)
@@ -189,6 +220,8 @@ def _place(place: Place | None) -> dict[str, object] | None:
     return {
         "state": place.state,
         "reason": place.reason,
+        "match": place.match,
+        "at": place.at,
         "image": IMAGE_PATH + place.image if place.image else None,
         "fix": None if fix is None else {"label": fix.label, "source": fix.source},
     }

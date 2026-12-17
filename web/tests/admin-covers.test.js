@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {albumLink, emptyText, listPath, releaseText, searchText, songName, stateLine, totalsText, viewLabel} from '../../web_admin/js/covers.js';
+import {albumLink, dayText, detailRows, emptyText, matchText, listPath, releaseText, searchText, songName, stateLine, totalsText, viewLabel} from '../../web_admin/js/covers.js';
 
 test('album links are checked as the server checks them', () => {
     assert.equal(albumLink(' https://www.deezer.com/en/album/655089251?utm_source=x '), 'https://www.deezer.com/en/album/655089251?utm_source=x');
@@ -51,4 +51,42 @@ test('an entry without an artist or a title is named by what it has', () => {
     assert.equal(songName({artist: 'FISHER', title: 'Stay'}), 'FISHER - Stay');
     assert.equal(songName({artist: '', title: 'C2130 16 Dec 2026'}), 'C2130 16 Dec 2026');
     assert.equal(songName({artist: 'JESSICA', title: ''}), 'JESSICA');
+});
+
+test('a release day reads the same in every time zone', () => {
+    assert.equal(dayText('2024-10-18'), new Date(2024, 9, 18).toLocaleDateString());
+});
+
+test('a match text names the catalogue as people write it', () => {
+    assert.equal(matchText('deezer: FISHER - Stay'), 'FISHER - Stay (Deezer)');
+    assert.equal(matchText('iTunes: FISHER - Stay'), 'FISHER - Stay (iTunes)');
+    assert.equal(matchText('deezer artist: Jessica'), 'Jessica (Deezer)');
+    assert.equal(matchText('Uploaded image'), 'Uploaded image');
+    assert.equal(matchText(null), '');
+});
+
+test('the large view tells where an image comes from and leaves out what is unknown', () => {
+    const at = 1700000000;
+    const day = new Date(at * 1000).toLocaleDateString();
+    const found = {source: 'deezer', name: 'Collide', artist: 'Agents Of Time', label: 'Tomorrowland Music', released: '2024-10-18', kind: 'single', genre: 'Dance', fans: null, link: 'x'};
+    assert.deepEqual(detailRows({state: 'shown', match: 'deezer: Agents Of Time - Collide', at}, 'cover', found), [
+        ['Found as', 'Agents Of Time - Collide (Deezer)'],
+        ['Looked up', day],
+        ['Album', 'Collide'],
+        ['Album artist', 'Agents Of Time'],
+        ['Type', 'Single'],
+        ['Released', dayText('2024-10-18')],
+        ['Label', 'Tomorrowland Music'],
+        ['Genre', 'Dance'],
+    ]);
+    const artist = Object.assign({}, found, {name: 'Jessica', artist: null, label: null, released: null, kind: null, genre: null, fans: 7});
+    assert.deepEqual(detailRows({state: 'fix', match: 'Deezer artist: Jessica', at}, 'photo', artist), [
+        ['Chosen by you', 'Jessica (Deezer)'],
+        ['Set on', day],
+        ['Artist', 'Jessica'],
+        ['Fans on Deezer', '7'],
+    ]);
+    assert.deepEqual(detailRows({state: 'shown', match: null, at: null}, 'cover', null), []);
+    assert.deepEqual(detailRows({state: 'fix', match: 'Uploaded image', at}, 'cover', null), [['Chosen by you', 'Uploaded image'], ['Set on', day]]);
+    assert.deepEqual(detailRows({state: 'shown', match: null, at: null}, 'cover', Object.assign({}, artist, {name: '', kind: 'compile', fans: null})), [['Type', 'Compilation']]);
 });

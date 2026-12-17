@@ -823,9 +823,18 @@ entries that are not songs, and photos of nobody are left out there.
 not played in the last 30 days. The search box finds songs by artist or
 title within the view.
 
-Opening the page never contacts Deezer or Apple. Only a search does, and
-your browser then loads the thumbnails of the results straight from their
-image hosts.
+**Click an image** to see it large, with what tunebox knows of it: what it
+was found as and when, or that you chose it; and from Deezer or iTunes the
+album, its artist, type, release date, label and genre, or for a photo the
+artist's name and number of fans, with a link to open it there. tunebox
+asks the catalogue the first time you open an image and keeps the answer
+for half a year. An entry counts only when it has the same image, so now
+and then there is nothing more to show; an image you uploaded has no
+catalogue entry. Escape, **Close** or a click outside closes it.
+
+Opening the page never contacts Deezer or Apple. Only opening an image or
+searching does; after a search your browser also loads the thumbnails of
+the results straight from their image hosts.
 
 **Fix a cover**: press **Fix** under the song cover, then do one of these:
 
@@ -873,12 +882,12 @@ title rules change the song's text (for example a new badge pattern): the
 fix then belongs to the old text, and you can remove it there and fix the
 song again under its new text.
 
-Searches run one at a time, at most 10 a minute, so that tunebox's own
-lookups of the songs playing now keep their turn with Deezer and Apple. A
-search that hits either limit says so; wait a moment and search again. A
-search stops after about 8 seconds and shows what it found by then; a
-catalogue that did not answer in time is named ("iTunes did not answer;
-try again later").
+Searches and lookups of an opened image run one at a time, at most 10 a
+minute together, so that tunebox's own lookups of the songs playing now keep
+their turn with Deezer and Apple. A search that hits either limit says so;
+wait a moment and search again. A search stops after about 8 seconds and
+shows what it found by then; a catalogue that did not answer in time is
+named ("iTunes did not answer; try again later").
 
 Fixes are stored in `data/tunebox.db`, uploaded covers in `data/blobs/`
 with the uploaded logos, where they count toward the same 100 MB. Fixes

@@ -62,6 +62,8 @@ MATCH_RULES_SINCE = 1794009600.0
 # before then with an artist photo or nothing is searched again once. Covers
 # found by then stay: that comparison runs only where the strict one fails.
 UNFOUND_SINCE = 1797465600.0
+# What a catalogue said about an image; fans and links go stale slowly.
+DETAILS_KEEP_S = 180 * 86_400.0
 # Decisions held in memory; older ones are read back from the store on demand.
 MEMORY = 2000
 # A song still played is searched again at least every 90 days, so a decision
@@ -400,6 +402,7 @@ class CoverService:
         now_ms = round(self._clock() * 1000)
         heard = self._store.prune_heard(now_ms - HEARD_KEEP_MS)
         plays = self._store.prune_plays(now_ms - PLAYS_KEEP_MS)
+        self._store.prune_details(self._clock() - DETAILS_KEEP_S)
         with self._lock:
             for key in removed:
                 self._decisions.pop(key, None)

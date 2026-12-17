@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS heard (
 CREATE INDEX IF NOT EXISTS heard_last ON heard(last_at);
 -- heard_track by photo key, newest first: an undo of a photo fix.
 CREATE INDEX IF NOT EXISTS heard_photo ON heard(photo_key, last_at);
+-- What a catalogue says about an image (coverdetails.Details as JSON),
+-- outside the numbered migrations. A table of its own: an older tunebox
+-- writes covers by position and would fail on an added column.
+CREATE TABLE IF NOT EXISTS cover_details (
+    link TEXT PRIMARY KEY,
+    details TEXT NOT NULL,
+    found_at REAL NOT NULL
+);
 -- Every play with the title as the station sent it, outside the numbered
 -- migrations: the material to study "Played by" credits with.
 CREATE TABLE IF NOT EXISTS plays (
@@ -323,6 +331,50 @@ class Store:
                 self._db.execute("INSERT OR REPLACE INTO covers VALUES (?, ?, ?, ?, ?)", row)
             except sqlite3.Error as error:
                 self._write_error(error)
+
+    def found_covers(self) -> list[tuple[str, str | None]]:
+        """The link and match of every decision with an image."""
+        with self._lock:
+            try:
+                rows = self._db.execute(
+                    "SELECT url, match FROM covers WHERE url IS NOT NULL"
+                ).fetchall()
+            except sqlite3.Error as error:
+                self._report(error)
+                return []
+        return cast("list[tuple[str, str | None]]", rows)
+
+    def get_details(self, link: str) -> str | None:
+        with self._lock:
+            try:
+                row = self._db.execute(
+                    "SELECT details FROM cover_details WHERE link = ?", (link,)
+                ).fetchone()
+            except sqlite3.Error as error:
+                self._report(error)
+                return None
+        return cast("tuple[str]", row)[0] if row is not None else None
+
+    def put_details(self, link: str, details: str, found_at: float) -> None:
+        with self._lock:
+            try:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO cover_details VALUES (?, ?, ?)",
+                    (link, details, found_at),
+                )
+            except sqlite3.Error as error:
+                self._report(error)
+
+    def prune_details(self, older_than: float) -> int:
+        with self._lock:
+            try:
+                cursor = self._db.execute(
+                    "DELETE FROM cover_details WHERE found_at < ?", (older_than,)
+                )
+            except sqlite3.Error as error:
+                self._report(error)
+                return 0
+        return cursor.rowcount
 
     def prune_covers(self, older_than: float) -> list[str]:
         """Deletes decisions last made before older_than; returns their keys."""

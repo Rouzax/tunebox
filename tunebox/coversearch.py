@@ -18,6 +18,7 @@ from typing import Literal, cast
 from tunebox import crypto
 from tunebox.catalogs import CALL_DEADLINE_S, ArtistOffer, Catalogs, Offer, is_release_cover
 from tunebox.config import encodable
+from tunebox.coverdetails import Details, sought
 from tunebox.coverfix import FixSource, allowed_image, is_photo_key
 from tunebox.logs import event
 from tunebox.pacer import Busy, Pacer
@@ -153,6 +154,33 @@ class CoverSearch:
             )
             return answer
 
+    def details(self, image: str, match: str | None) -> tuple[Details | None, bool]:
+        """What the catalogue that gave an image says about it, and whether
+        every catalogue call was answered. Raises Busy as search does."""
+        asked = sought(match)
+        if asked is None:
+            return None, True
+        ask = {
+            "deezer": self._catalogs.deezer_album_details,
+            "itunes": self._catalogs.itunes_album_details,
+            "artist": self._catalogs.artist_details,
+        }[asked.where]
+        with self._logged("details") as logged, self._pacer.slot(SLOT_BOUND_S):
+            deadline = self._monotonic() + BUDGET_S
+
+            def left() -> float:
+                return deadline - self._monotonic()
+
+            failures: list[str] = []
+            found = None
+            for query in asked.queries:
+                found = ask(image, query, failures, left)
+                if found is not None or failures:
+                    break
+            logged["results"] = 0 if found is None else 1
+            logged["outcome"] = "error" if failures else "ok"
+            return found, not failures
+
     def redeem(self, token: str) -> Pick | None:
         """The pick a token was issued for; None when it is forged, older
         than TOKEN_S, or names an image the rule no longer allows."""
@@ -273,7 +301,7 @@ class CoverSearch:
         return Choice(self._token(pick), thumb, offer.name, "", "deezer", offer.fans, release)
 
     @contextmanager
-    def _logged(self, kind: SearchKind) -> Generator[dict[str, object]]:
+    def _logged(self, kind: SearchKind | Literal["details"]) -> Generator[dict[str, object]]:
         started = time.monotonic()
         logged: dict[str, object] = {"kind": kind, "outcome": "error", "results": 0}
         try:

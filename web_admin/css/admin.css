@@ -703,6 +703,64 @@ button.link {
     object-fit: cover;
 }
 
+button.cover-open {
+    padding: 0;
+    background: none;
+    border-radius: 0.25rem;
+}
+
+dialog.cover-large {
+    width: min(34rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    padding: 0;
+    color: var(--fg);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+}
+
+dialog.cover-large::backdrop {
+    background: rgb(0 0 0 / 70%);
+}
+
+.cover-large-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.cover-large-body > * {
+    margin: 0;
+}
+
+.cover-large-body img {
+    width: 100%;
+    max-height: 60vh;
+    object-fit: contain;
+    border-radius: 0.25rem;
+}
+
+.cover-details {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 1rem;
+}
+
+.cover-details dt {
+    color: var(--muted);
+}
+
+.cover-details dd {
+    margin: 0;
+}
+
+.cover-large-body a {
+    color: var(--accent);
+}
+
 .cover-empty {
     display: grid;
     place-items: center;

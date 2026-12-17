@@ -47,13 +47,17 @@ Failure = Callable[[str, str], str | None]
 class Place:
     """link is the image the place shows and image its cover-store file
     name, both set only once that file is there. While a fix is fetched or
-    has failed they are the automatic image, as in the player."""
+    has failed they are the automatic image, as in the player. match says
+    what that image was found as and at when (seconds), from its decision
+    or its fix."""
 
     state: State
     image: str | None = None
     link: str | None = None
     fix: Fix | None = None
     reason: str | None = None
+    match: str | None = None
+    at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -235,8 +239,8 @@ def _cover_place(
     no_song: Callable[[HeardSong], bool],
 ) -> Place:
     found = song.cover
-    link = found.url if found is not None and not is_artist_photo(found) else None
-    kept = _automatic(link, image)
+    own = found if found is not None and not is_artist_photo(found) else None
+    kept = _automatic(own, image)
     if fix is not None:
         return _fix_place(fix, kept, image, failure)
     if kept is not None:
@@ -247,7 +251,7 @@ def _cover_place(
         return Place("mashup")
     if not searchable(song.track()):
         return Place("none")
-    waiting = found is None or found.outcome == "error" or link is not None
+    waiting = found is None or found.outcome == "error" or (own is not None and own.url is not None)
     return Place("looking" if waiting else "none")
 
 
@@ -255,8 +259,8 @@ def _photo_place(song: HeardSong, fix: Fix | None, image: ImageName, failure: Fa
     """The photo of the song's own answer (a song search without a cover
     ends at the photo), else the one looked up for its artists."""
     own = song.cover if song.cover is not None and is_artist_photo(song.cover) else None
-    links = [d.url for d in (own, song.photo) if d is not None and d.url is not None]
-    kept = next((place for link in links if (place := _automatic(link, image))), None)
+    found = [d for d in (own, song.photo) if d is not None and d.url is not None]
+    kept = next((place for d in found if (place := _automatic(d, image))), None)
     if fix is not None:
         return _fix_place(fix, kept, image, failure)
     if kept is not None:
@@ -265,7 +269,7 @@ def _photo_place(song: HeardSong, fix: Fix | None, image: ImageName, failure: Fa
         return Place("no_artist")
     if not searchable(song.track()):
         return Place("none")
-    return Place("looking" if links else _photo_state(song.cover, song.photo))
+    return Place("looking" if found else _photo_state(song.cover, song.photo))
 
 
 def _photo_state(cover: CoverDecision | None, photo: CoverDecision | None) -> State:
@@ -279,9 +283,10 @@ def _photo_state(cover: CoverDecision | None, photo: CoverDecision | None) -> St
     return "looking" if cover.outcome == "error" else "none"
 
 
-def _automatic(link: str | None, image: ImageName) -> Place | None:
-    file = image(link) if link is not None else None
-    return Place("shown", file, link) if file is not None else None
+def _automatic(found: CoverDecision | None, image: ImageName) -> Place | None:
+    if found is None or found.url is None or (file := image(found.url)) is None:
+        return None
+    return Place("shown", file, found.url, match=found.match, at=found.decided_at)
 
 
 def _fix_place(fix: Fix, kept: Place | None, image: ImageName, failure: Failure) -> Place:
@@ -290,7 +295,7 @@ def _fix_place(fix: Fix, kept: Place | None, image: ImageName, failure: Failure)
         return Place("fix", fix=fix)
     file = image(fix.value)
     if file is not None:
-        return Place("fix", file, fix.value, fix)
+        return Place("fix", file, fix.value, fix, None, fix.label, fix.set_at)
     reason = failure(fix.key, fix.value)
     state: State = "lost" if reason == FETCH_LOST else "failed" if reason else "fetching"
     return replace(kept or Place(state), state=state, fix=fix, reason=reason)

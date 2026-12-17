@@ -371,6 +371,7 @@ class Admin:
             ("GET", "covers"): Route(self._covering(self._covers_list)),
             ("GET", "covers/image/{part}"): Route(self._covering(self._cover_image)),
             ("POST", "covers/search"): Route(self._covering(self._cover_search)),
+            ("POST", "covers/details"): Route(self._covering(self._cover_details)),
             ("POST", "covers/fix"): Route(self._covering(self._cover_fix)),
             ("POST", "covers/fix/clear"): Route(self._covering(self._cover_clear)),
             ("POST", "covers/upload"): Route(
@@ -1218,6 +1219,16 @@ class Admin:
         except Busy as busy:
             return _busy(busy)
         return _json(200, answer)
+
+    def _cover_details(self, request: Request, _session: Session, covers: CoverPanel) -> Response:
+        body = _body(request, ("image",))
+        if body is None:
+            return _error(400, "bad_request")
+        try:
+            answer = covers.details(body["image"])
+        except Busy as busy:
+            return _busy(busy)
+        return _error(404, "not_found") if answer is None else _json(200, answer)
 
     def _cover_fix(self, request: Request, _session: Session, covers: CoverPanel) -> Response:
         body = _body(request, ("token",))

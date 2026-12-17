@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
+from tunebox.coverdetails import Details, day, shop_link
 from tunebox.http import HttpError, HttpGet
 from tunebox.logs import event
 from tunebox.loosematch import loose_match, mashup, queries
@@ -35,6 +36,8 @@ ITUNES_INTERVAL = 3.1
 # Releases compared with an artist picture; an artist with more keeps the
 # older ones unchecked.
 RELEASES_CHECKED = 100
+# Asked when looking for the entry that carries a known image.
+DETAILS_ASKED = 25
 # Asked of a catalogue per panel search; coversearch.OFFERS caps the total.
 OFFERS_ASKED = 12
 # Asked of Deezer's artist search; duplicate profiles share a name.
@@ -290,6 +293,63 @@ class Catalogs:
             for i in _items(data, "data")
             if (found := _image_id(_text(i, "cover_xl"))) is not None
         )
+
+    def deezer_album_details(
+        self, image: str, query: str, failures: list[str], left: Callable[[], float] | None = None
+    ) -> Details | None:
+        """The album with this cover among a search's answers."""
+        params = urllib.parse.urlencode({"q": query, "limit": DETAILS_ASKED})
+        url = f"{self._deezer_api}/search?{params}"
+        for item in _items(self._json(url, self._deezer, failures, left), "data"):
+            number = _id(item, "album", "id")
+            if not number or not _same_image(_text(item, "album", "cover_xl"), image):
+                continue
+            album = self._json(
+                f"{self._deezer_api}/album/{number}", self._deezer, failures, left, no_data_ok=True
+            )
+            genres = album.get("genres")
+            named = _items(cast("dict[str, Any]", genres), "data") if genres else []
+            return Details(
+                source="deezer",
+                name=_text(album, "title") or _text(item, "album", "title"),
+                artist=_text(album, "artist", "name") or _text(item, "artist", "name") or None,
+                label=_text(album, "label") or None,
+                released=day(_text(album, "release_date")),
+                kind=_text(album, "record_type") or None,
+                genre=_text(named[0], "name") or None if named else None,
+                fans=None,
+                link=f"https://www.deezer.com/album/{number}",
+            )
+        return None
+
+    def itunes_album_details(
+        self, image: str, query: str, failures: list[str], left: Callable[[], float] | None = None
+    ) -> Details | None:
+        params = {"term": query, "media": "music", "entity": "song", "limit": DETAILS_ASKED}
+        url = f"{self._itunes_api}?" + urllib.parse.urlencode(params)
+        for item in _items(self._json(url, self._itunes, failures, left), "results"):
+            if _text(item, "artworkUrl100").replace("100x100bb", "1000x1000bb") == image:
+                return Details(
+                    source="itunes",
+                    name=_text(item, "collectionName"),
+                    artist=_text(item, "artistName") or None,
+                    label=None,
+                    released=day(_text(item, "releaseDate")),
+                    kind=None,
+                    genre=_text(item, "primaryGenreName") or None,
+                    fans=None,
+                    link=shop_link(_text(item, "collectionViewUrl")),
+                )
+        return None
+
+    def artist_details(
+        self, image: str, name: str, failures: list[str], left: Callable[[], float] | None = None
+    ) -> Details | None:
+        for offer in self.deezer_artists(name, failures, left):
+            if offer.artist_id and _same_image(offer.link, image):
+                link = f"https://www.deezer.com/artist/{offer.artist_id}"
+                return Details("deezer", offer.name, None, None, None, None, None, offer.fans, link)
+        return None
 
     def _json(
         self,
