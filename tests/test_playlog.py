@@ -131,6 +131,11 @@ def test_no_cell_reads_as_a_formula() -> None:
     for text in ("=1+1", "+1", "-1", "@x", "\tx", "\rx"):
         assert csv_safe(text) == "'" + text
     assert csv_safe("A-ha") == "A-ha" and csv_safe("") == ""
+    # Where a spreadsheet splits on semicolons or tabs, the part after one
+    # starts a cell of its own.
+    assert csv_safe("x;=1+1") == "x;'=1+1"
+    assert csv_safe("x; @y\t-2") == "x; '@y\t'-2"
+    assert csv_safe("Hi; you - me") == "Hi; you - me"
 
 
 def test_odd_names_come_back_from_the_file_unchanged(tmp_path: Path) -> None:

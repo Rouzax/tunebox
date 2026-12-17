@@ -8,6 +8,7 @@ import contextlib
 import csv
 import io
 import logging
+import re
 import sqlite3
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -24,6 +25,9 @@ log = logging.getLogger(__name__)
 PAGE = 100
 # The newest plays a file holds: the whole answer is built in memory.
 CSV_MAX = 100_000
+
+# Where a cell can start, before a sign that makes it a formula.
+_FORMULA = re.compile(r"((?:^|[;\t\r\n])\s*)(?=[=+\-@])|^(?=[\t\r])")
 
 _Row = tuple[int, str, int, str, str, str | None]
 
@@ -135,8 +139,10 @@ class PlayLog:
 
 def csv_safe(text: str) -> str:
     """The text of a feed as one spreadsheet cell: a spreadsheet runs a cell
-    that starts with one of these as a formula, also from a CSV file."""
-    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+    that starts with one of these signs as a formula, also from a CSV file.
+    One that splits on semicolons or tabs, as Excel does in much of Europe,
+    starts a cell after each of those too."""
+    return _FORMULA.sub(r"\1'", text)
 
 
 def _folded(text: str) -> str:

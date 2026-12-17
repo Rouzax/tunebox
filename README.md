@@ -799,9 +799,10 @@ your own analysis: `played_at_utc`, `station` (its `id`), `artist`, `title`,
 and other scripts are kept (UTF-8, marked so that Excel sees it). The file
 holds at most the newest 100,000 plays; choose a station or a day for older
 ones. A text that starts with `=`, `+`, `-` or `@` gets a `'` in front, so
-that no spreadsheet runs it as a formula. If a spreadsheet puts everything
-in one column, it expects another separator: import the file and choose the
-comma.
+that no spreadsheet runs it as a formula; so does such a sign right after a
+semicolon, where Excel starts a new cell in much of Europe. If a spreadsheet
+puts everything in one column, it expects another separator: import the file
+and choose the comma.
 
 The log is in `data/tunebox.db` and takes about 5 MB for each station that
 is always polled. Plays older than 90 days are removed once a day.
