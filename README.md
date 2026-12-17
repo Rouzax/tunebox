@@ -56,14 +56,16 @@ Behind the player:
   various-artists album, counts as a compilation even when its title does
   not say so. When neither has it under the station's spelling, tunebox
   compares once more and looks past small differences: "And" for "&", a
-  typo, a missing accent. A mashup of several songs gets no cover, as that
-  would show only one of them. When no song cover exists it shows a photo of the artist instead, and when
-  there is neither, no picture rather than the wrong one. A song that has
-  its own cover also gets the artist's photo: tap the cover and it turns
-  like a card to show the photo, tap again to turn it back. A new song
-  starts on its cover, and a cover with no photo behind it does not turn.
-  Deezer gives some artists one of their release covers as their picture;
-  tunebox counts that as no photo.
+  typo, a missing accent. A mashup of several songs gets no cover, as
+  that would show only one of them. When no song cover exists it shows a
+  photo of the artist instead, and when there is neither, no picture
+  rather than the wrong one. A song that has its own cover also gets the
+  artist's photo: tap the cover and it turns like a card to show the
+  photo, tap again to turn it back. A new song starts on its cover, and
+  a cover with no photo behind it does not turn. The photo is of the
+  first-named artist that has one, whether the station joins names with
+  a comma or with "&". Deezer gives some artists one of their release
+  covers as their picture; tunebox counts that as no photo.
   tunebox downloads each cover and photo once and serves it itself, so
   listeners' browsers never contact Deezer or iTunes.
 - **Tidy titles.** Station jingles and voice-overs are recognised and not

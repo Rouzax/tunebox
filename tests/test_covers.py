@@ -74,6 +74,7 @@ def service(
     blobs: Path | None = None,
     rules_since: float = 0.0,
     unfound_since: float = 0.0,
+    photos_since: float = 0.0,
 ) -> CoverService:
     files = CoverFiles(folder or fresh_folder(), free=lambda: None, clock=lambda: now[0])
     return CoverService(
@@ -87,6 +88,7 @@ def service(
         blob_path=(lambda ref: blob_file(blobs, ref)) if blobs else None,
         rules_since=rules_since,
         unfound_since=unfound_since,
+        photos_since=photos_since,
     )
 
 
@@ -1442,3 +1444,25 @@ def test_a_playing_song_goes_before_the_recheck(tmp_path: Path) -> None:
     covers.request(playing, NOW)
     drain(covers)
     assert finder.calls == [playing.title, track.title]
+
+
+def test_a_photo_missed_under_older_rules_is_searched_again_once(tmp_path: Path) -> None:
+    store = Store(None)
+    now = [1000.0]
+    track = make_track()
+    cover = Finder(Found(URL, "album", "m"))
+    old = service(cover, now, store=store, folder=tmp_path, photos=Finder(None))
+    for _ in range(2):
+        old.request(track, NOW)
+        drain(old)
+    missed = store.get_cover(track.photo_key)
+    assert missed is not None and missed.outcome == "miss"
+    now[0] = 2000.0
+    photos = Finder(Found(URL2, "artist", "m"))
+    covers = service(cover, now, store=store, folder=tmp_path, photos=photos, photos_since=1500.0)
+    for _ in range(3):
+        covers.request(track, NOW)
+        drain(covers)
+    assert len(photos.calls) == 1
+    found = store.get_cover(track.photo_key)
+    assert found is not None and found.url == URL2

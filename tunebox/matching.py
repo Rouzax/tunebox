@@ -42,6 +42,7 @@ class Candidate:
     # a compilation, Deezer only when the album is looked up).
     album_artist: str = ""
     album_id: str = ""
+    song_id: str = ""
 
 
 def base_title(title: str) -> str:

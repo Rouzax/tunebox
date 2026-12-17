@@ -441,6 +441,117 @@ def test_artist_photo_is_of_the_first_named_artist() -> None:
     assert found == Found(first, "artist", "deezer artist: Ben Böhmer")
 
 
+def misspelt(url: str) -> bytes:
+    """Deezer's answers for a song whose station writes both names otherwise."""
+    if "/search/artist" in url:
+        return body({"data": [{"name": "Night Tales", "picture_xl": ARTIST_PHOTO}]})
+    if "api.deezer.com/search?" in url and "artist%3A" not in url:
+        song = deezer_song("Blond:ish", "Lovers On The Dancefloor", COVER, "Lovers")
+        song["artist"] = {"name": "Blond:ish", "picture_xl": dz("artist", "b" * 32)}
+        return body({"data": [song]})
+    return body({"data": [], "results": []})
+
+
+@pytest.mark.parametrize("artist", ["BLONDISH, KURT WELLS", "BLONDICH, NIGHT TALES"])
+def test_artist_photo_of_a_song_the_station_spells_differently(artist: str) -> None:
+    track = make_track(artist, "Lovers On The Dancefloor")
+    found = catalogs(FakeHttp(misspelt)).artist_photo(track)
+    assert found == Found(dz("artist", "b" * 32), "artist", "deezer artist: Blond:ish")
+
+
+def listed(songs: list[dict[str, object]], contributors: list[tuple[str, str]]) -> FakeHttp:
+    """Deezer with these songs, the first of them by these artists, and a
+    namesake with a photo for every name asked."""
+
+    def respond(url: str) -> bytes:
+        if "/search/artist" in url:
+            # Nobody is called by two names at once.
+            name = query(url)["q"]
+            namesakes = [] if "&" in name else [{"name": name, "picture_xl": ARTIST_PHOTO}]
+            return body({"data": namesakes})
+        if "/track/7" in url:
+            return body(
+                {"contributors": [{"id": n, "name": a, "picture_xl": p}
+                    for n, (a, p) in enumerate(contributors, 1)]}
+            )  # fmt: skip
+        if "api.deezer.com/search?" in url and "artist%3A" not in url:
+            return body({"data": songs})
+        return body({"data": [], "results": []})
+
+    return FakeHttp(respond)
+
+
+def by(artist: str, picture: str, title: str) -> dict[str, object]:
+    song = deezer_song(artist, title, COVER, title)
+    return {**song, "id": 7, "artist": {"name": artist, "picture_xl": picture}}
+
+
+def test_artist_photo_of_a_pair_joined_by_an_ampersand() -> None:
+    # Deezer lists the song under its second artist.
+    http = listed(
+        [by("Kaskade", dz("artist", "a" * 32), "I Remember")],
+        [("Kaskade", dz("artist", "a" * 32)), ("Deadmau5", dz("artist", "b" * 32))],
+    )
+    found = catalogs(http).artist_photo(make_track("Deadmau5 & Kaskade", "I Remember"))
+    assert found == Found(dz("artist", "b" * 32), "artist", "deezer artist: Deadmau5")
+
+
+def test_artist_photo_from_the_fuller_name_of_the_same_song() -> None:
+    http = listed(
+        [
+            by("Hall & Oates", PLACEHOLDER, "Out of Touch"),
+            by("Someone Else", dz("artist", "a" * 32), "Out of Touch"),
+            by("Daryl Hall & John Oates", dz("artist", "c" * 32), "Maneater"),
+            by("Daryl Hall & John Oates", dz("artist", "b" * 32), "Out Of Touch"),
+        ],
+        [("Hall & Oates", PLACEHOLDER)],
+    )
+    track = make_track("Hall And Oates", "Out Of Touch")
+    found = catalogs(http).artist_photo(track)
+    assert found == Found(
+        dz("artist", "b" * 32), "artist", "deezer artist: Daryl Hall & John Oates"
+    )
+
+
+def test_artist_photo_of_the_second_artist_when_the_first_has_none() -> None:
+    http = listed(
+        [by("Wade", BLANK, "Rule Number 1")],
+        [("Wade", BLANK), ("Patrick Topping", dz("artist", "b" * 32))],
+    )
+    found = catalogs(http).artist_photo(make_track("WADE & PATRICK TOPPING", "Rule Number 1"))
+    assert found == Found(dz("artist", "b" * 32), "artist", "deezer artist: Patrick Topping")
+
+
+def test_artist_photo_by_name_whatever_splits_the_name_into_words() -> None:
+    def respond(url: str) -> bytes:
+        if "/search/artist" not in url:
+            return body({"data": [], "results": []})
+        if query(url)["q"] != "BLONDISH":
+            return body({"data": [{"name": "Night Tales", "picture_xl": ARTIST_PHOTO}]})
+        profiles = [
+            {"name": "Blondie", "nb_fan": 900, "picture_xl": dz("artist", "a" * 32)},
+            {"name": "Blond:ish", "nb_fan": 90, "picture_xl": dz("artist", "b" * 32)},
+        ]
+        return body({"data": profiles})
+
+    found = catalogs(FakeHttp(respond)).artist_photo(make_track("BLONDISH, NIGHT TALES", "Out"))
+    assert found == Found(dz("artist", "b" * 32), "artist", "deezer artist: Blond:ish")
+
+
+def test_artist_photo_prefers_the_name_as_written() -> None:
+    def respond(url: str) -> bytes:
+        if "/search/artist" not in url:
+            return body({"data": [], "results": []})
+        profiles = [
+            {"name": "Blond:ish", "nb_fan": 900, "picture_xl": dz("artist", "b" * 32)},
+            {"name": "Blondish", "nb_fan": 9, "picture_xl": ARTIST_PHOTO},
+        ]
+        return body({"data": profiles})
+
+    found = catalogs(FakeHttp(respond)).artist_photo(make_track("BLONDISH", "Out"))
+    assert found == Found(ARTIST_PHOTO, "artist", "deezer artist: Blondish")
+
+
 def dz(kind: str, image_id: str) -> str:
     return f"https://cdn-images.dzcdn.net/images/{kind}/{image_id}/1000x1000-000000-80-0-0.jpg"
 
