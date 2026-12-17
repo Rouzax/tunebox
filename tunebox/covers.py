@@ -58,10 +58,13 @@ RECHECK = 3
 # decided before then, under rules that let a DJ mix or compilation cover
 # win, is searched again once; the old cover shows until the new one is in.
 MATCH_RULES_SINCE = 1794009600.0
-# When the second, looser comparison arrived (2026-12-17 UTC): a song settled
+# When the second, looser comparison went live (2026-12-17 11:45 UTC): a song settled
 # before then with an artist photo or nothing is searched again once. Covers
 # found by then stay: that comparison runs only where the strict one fails.
-UNFOUND_SINCE = 1797465600.0
+UNFOUND_SINCE = 1797507920.0
+# When the photo search learned to read the song's own artists (2026-12-17
+# UTC): an artist without a photo before then is searched again once.
+PHOTOS_SINCE = 1797516398.0
 # What a catalogue said about an image; fans and links go stale slowly.
 DETAILS_KEEP_S = 180 * 86_400.0
 # Decisions held in memory; older ones are read back from the store on demand.
@@ -100,10 +103,12 @@ class CoverService:
         blob_path: Callable[[str], Path | None] | None = None,
         rules_since: float = 0.0,
         unfound_since: float = 0.0,
+        photos_since: float = 0.0,
     ) -> None:
         self._store = store
         self._rules_since = rules_since
         self._unfound_since = unfound_since
+        self._photos_since = photos_since
         self._find = find
         self._find_photo = find_photo
         self._files = files
@@ -157,11 +162,9 @@ class CoverService:
         return self._clock() - decision.decided_at < TTL[decision.outcome]
 
     def _unfound_before_the_rules(self, decision: CoverDecision) -> bool:
-        return (
-            decision.outcome in ("artist", "miss")
-            and not is_photo_key(decision.key)
-            and decision.decided_at < self._unfound_since
-        )
+        if is_photo_key(decision.key):
+            return decision.outcome == "miss" and decision.decided_at < self._photos_since
+        return decision.outcome in ("artist", "miss") and decision.decided_at < self._unfound_since
 
     def _needs_download(self, key: str) -> bool:
         """Caller holds the lock."""

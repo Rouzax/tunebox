@@ -84,6 +84,18 @@ def loose_match(
     )
 
 
+def same_artist(name: str, found: str) -> bool:
+    """Whether a song found by loose_match is listed under this artist, not
+    under another of its artists. Also by its fuller name: "Hall And Oates"
+    is "Daryl Hall & John Oates"."""
+    want, rest = _words(name), iter(_words(found))
+    return (
+        _artist_named([name], found)
+        or _first_artist_misspelt([name], found)
+        or (len(want) > 1 and all(word in rest for word in want))
+    )
+
+
 def _words(text: str) -> list[str]:
     text = _XMAS.sub("christmas", text.translate(_LETTERS)).replace("-", " ")
     words = norm(text).split()
