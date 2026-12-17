@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from pathlib import Path
 from typing import cast
 
@@ -9,12 +10,14 @@ from tests.fakes import COVER_JPG, FakeHttp, blob_store, fetch_cover, make_track
 from tests.test_imagemeta import GPS, phone_jpeg
 from tunebox.catalogs import Catalogs
 from tunebox.coverfiles import MAX_COVER, CoverFiles, name_for
-from tunebox.coverfix import CoverFixes, View
+from tunebox.coverfix import CoverFixes
+from tunebox.coverlist import View
 from tunebox.coverpanel import IMAGE_PATH, CoverPanel, NotACover, StaleCandidate
 from tunebox.covers import CoverService
 from tunebox.coversearch import CoverSearch
 from tunebox.settings import Settings
 from tunebox.store import CoverDecision, HeardSong, HeardUnreadable, Store
+from tunebox.tracks import Rules
 
 LINK = "https://cdn-images.dzcdn.net/images/cover/" + "c" * 32 + "/1000x1000-000000-80-0-0.jpg"
 
@@ -71,6 +74,10 @@ class Panel:
         self.settings.close()
 
 
+def place(row: dict[str, object], which: str) -> dict[str, object]:
+    return cast("dict[str, object]", row[which])
+
+
 def test_pick_sets_the_fix_and_fetches_it(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     made = Panel(tmp_path)
     made.store.record_heard("owr", [make_track("A", "B", 900_000)])
@@ -79,12 +86,15 @@ def test_pick_sets_the_fix_and_fetches_it(tmp_path: Path, caplog: pytest.LogCapt
         fix = made.panel.pick(token)
     assert (fix.key, fix.value, fix.source) == ("a|b", LINK, "deezer")
     assert made.fixes.get("a|b") == fix
-    assert made.rows()[0]["state"] == "fetching"
+    assert place(made.rows()[0], "cover")["state"] == "fetching"
     made.drain()
     row = made.rows()[0]
-    assert row["state"] == "fix"
-    assert row["image"] == f"{IMAGE_PATH}{name_for(LINK)}.jpg"
-    assert row["fix"] == {"key": "a|b", "label": fix.label, "source": "deezer", "set_at": 1_000.0}
+    assert row["cover"] == {
+        "state": "fix",
+        "reason": None,
+        "image": f"{IMAGE_PATH}{name_for(LINK)}.jpg",
+        "fix": {"label": fix.label, "source": "deezer"},
+    }
     assert row["channels"] == ["owr"] and row["last_at"] == 900_000
     fields = [getattr(r, "fields", {}) for r in caplog.records if r.getMessage() == "cover_fix_set"]
     assert fields == [{"key": "a|b", "source": "deezer"}]
@@ -116,7 +126,7 @@ def test_clear_goes_back_to_automatic(tmp_path: Path, caplog: pytest.LogCaptureF
     ]
     assert fields == [{"key": "a|b"}]
     # The heard song is looked up again: a search, not a fetch of the old fix.
-    assert made.rows("all")[0]["state"] == "looking"
+    assert place(made.rows("all")[0], "cover")["state"] == "looking"
     made.close()
 
 
@@ -212,7 +222,14 @@ def test_the_page_cursor_is_ms_and_key(tmp_path: Path) -> None:
     made.store.record_heard("owr", [make_track("A", f"Song {n}", 900_000 + n) for n in range(101)])
     listing = made.panel.listing("all", "", None)
     assert listing["next"] == f"900001:{make_track('A', 'Song 1').key}"
-    assert listing["totals"] == {"songs": 101, "cover": 0, "artist": 0, "nothing": 0, "fixed": 0}
+    assert listing["totals"] == {
+        "songs": 101,
+        "cover": 0,
+        "photo": 0,
+        "cover_missing": 0,
+        "photo_missing": 0,
+        "fixed": 0,
+    }
     made.close()
 
 
@@ -228,9 +245,28 @@ def test_a_row_with_a_cover_names_the_photo_the_player_shows_behind_it(tmp_path:
     made.files.save(photo, COVER_JPG)
     rows = {str(row["key"]): row for row in made.rows("all")}
     name = f"{name_for(photo)}.jpg"
-    assert rows[cover.key]["photo_image"] == IMAGE_PATH + name
-    assert rows[artist.key]["image"] == IMAGE_PATH + name
-    assert rows[artist.key]["photo_image"] is None
+    assert place(rows[cover.key], "photo")["image"] == IMAGE_PATH + name
+    assert place(rows[artist.key], "photo")["image"] == IMAGE_PATH + name
+    assert place(rows[artist.key], "cover")["image"] is None
     # The same image /now sends as artist_photo.
     assert (made.service.photo(cover) or "").split("?")[0].endswith(name)
+    made.close()
+
+
+def test_the_list_knows_what_the_stations_rules_call_no_song(tmp_path: Path) -> None:
+    made = Panel(tmp_path)
+    made.store.record_heard("owr", [make_track("AFROJACK", "Live from Tomorrowland", 900_000)])
+    rules = {"owr": Rules(no_cover=re.compile("Live from"))}
+    panel = CoverPanel(
+        made.fixes,
+        made.service,
+        made.store,
+        made.files,
+        made.blobs,
+        made.search,
+        clock=lambda: made.clock[0],
+        rules=lambda: rules,
+    )
+    (row,) = cast("list[dict[str, object]]", panel.listing("all", "", None)["rows"])
+    assert place(row, "cover")["state"] == "not_song"
     made.close()

@@ -2347,31 +2347,30 @@ async function run() {
             return true;
         })()`);
         const coverView = (view) => click(`.covers-page button[data-view="${view}"]`);
-        const rowState = (row) => evaluate(`${row} ? ${row}.dataset.state : null`);
+        const placeIn = (row, kind) => `${row}.querySelector('.cover-place[data-place="${kind}"]')`;
+        const rowState = (row, kind = 'cover') => evaluate(`${row} ? ${placeIn(row, kind)}.dataset.state : null`);
 
-        await step('the Covers page lists the songs that need a fix', async () => {
+        await step('the Covers page lists the songs without a cover', async () => {
             if (!(await openPage('#covers', `${agents} && ${jessica}`))) {
-                return `the Problems list holds ${await evaluate(`[...document.querySelectorAll('.cover-row')].map((r) => r.dataset.key + '=' + r.dataset.state).join() || 'nothing'`)} (message: ${await message()})`;
+                return `Cover missing holds ${await evaluate(`[...document.querySelectorAll('.cover-row')].map((r) => r.dataset.key).join() || 'nothing'`)} (message: ${await message()})`;
             }
-            const states = `${await rowState(agents)} ${await rowState(jessica)}`;
+            const states = `${await rowState(agents)} ${await rowState(jessica)} ${await rowState(jessica, 'photo')}`;
             await noSideways('covers');
-            return states === 'looking artist' ? null : `the rows are ${states}`;
+            return states === 'looking none shown' ? null : `the rows are ${states}`;
         });
 
-        await step('a song with a cover also shows the artist photo behind it', async () => {
+        await step('each song shows its cover and its artist photo in their own places', async () => {
             const fisher = `document.querySelector('.cover-row[data-key="fisher|stay"]')`;
             await coverView('all');
-            const shown = `(() => { const img = ${fisher} && ${fisher}.querySelector('.cover-photo img'); return img && img.naturalWidth > 0; })()`;
+            const shown = `(() => { const img = ${fisher} && ${placeIn(fisher, 'photo')}.querySelector('img'); return img && img.naturalWidth > 0; })()`;
             if (!(await until(`${fisher} && ${jessica}`)) || !(await until(`(${fisher}.scrollIntoView(), ${shown})`))) {
                 return `the fisher row is ${await rowState(fisher)} and shows ${await evaluate(`${fisher} ? ${fisher}.querySelectorAll('img').length : 0`)} image(s)`;
             }
-            const seen = await evaluate(`JSON.stringify({
-                caption: ${fisher}.querySelector('.cover-photo figcaption').textContent,
-                button: [...${fisher}.querySelectorAll('button')].some((b) => b.textContent.trim() === "This artist's photo is wrong"),
-                jessica: ${jessica}.querySelectorAll('img').length,
-            })`);
-            await noSideways('covers photo');
-            return seen === JSON.stringify({caption: 'Artist photo', button: true, jessica: 1}) ? null : `the rows show ${seen}`;
+            const seen = await evaluate(`JSON.stringify([${fisher}, ${jessica}].map((row) => [...row.querySelectorAll('.cover-place')].map((place) =>
+                place.querySelector('.cover-label').textContent + ': ' + (place.querySelector('img') ? 'image' : place.querySelector('.cover-empty').textContent))))`);
+            await noSideways('covers places');
+            const expected = JSON.stringify([['Song cover: image', 'Artist photo: image'], ['Song cover: None', 'Artist photo: image']]);
+            return seen === expected ? null : `the rows show ${seen}`;
         });
 
         await step('a cover search offers candidates and a pick shows as your fix', async () => {
@@ -2409,7 +2408,7 @@ async function run() {
                 // A fixed song is no problem any more: it shows under All.
                 await coverView('all');
                 // The worker's fetch of the picked image may have no network.
-                if (!(await until(`${agents} && ['fix', 'fetching', 'failed'].includes(${agents}.dataset.state)`))) {
+                if (!(await until(`${agents} && ['fix', 'fetching', 'failed'].includes(${placeIn(agents, 'cover')}.dataset.state)`))) {
                     return `the row is ${await rowState(agents)}`;
                 }
                 return null;
@@ -2447,7 +2446,7 @@ async function run() {
             }
             // The list does not follow the worker that copies the image:
             // read it again until the row shows it.
-            const shown = `(() => { const img = ${agents} && ${agents}.querySelector('img'); return ${agents} && ${agents}.dataset.state === 'fix' && img && img.naturalWidth > 0; })()`;
+            const shown = `(() => { const img = ${agents} && ${agents}.querySelector('img'); return ${agents} && ${placeIn(agents, 'cover')}.dataset.state === 'fix' && img && img.naturalWidth > 0; })()`;
             for (let i = 0; i < 16; i++) {
                 await coverView('all');
                 await until(agents, 500);

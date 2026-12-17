@@ -47,7 +47,7 @@ from tunebox.config import (
     validate_state,
 )
 from tunebox.coverfiles import MAX_COVER
-from tunebox.coverfix import VIEWS
+from tunebox.coverlist import VIEWS
 from tunebox.coverpanel import CoverPanel, NotACover, StaleCandidate
 from tunebox.coversearch import BadLink
 from tunebox.disk import has_room
@@ -1180,7 +1180,7 @@ class Admin:
         query = _query(request)
         if query is None:
             return _error(400, "bad_request")
-        view = query.get("view", "problems")
+        view = query.get("view", "cover")
         text = query.get("q", "")
         after = _cursor(query["after"]) if "after" in query else None
         if view not in VIEWS or len(text) > TEXT_MAX or ("after" in query and after is None):

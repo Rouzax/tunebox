@@ -87,8 +87,8 @@ def test_the_list_search_pick_and_undo(world: World) -> None:
     assert picked.status == 200 and json_of(picked)["key"] == KEY
     drain(world)
     (row,) = json_of(world.call("GET", "/admin/api/covers?view=fixed"))["rows"]
-    assert row["state"] == "fix"
-    image = world.call("GET", row["image"])
+    assert row["cover"]["state"] == "fix"
+    image = world.call("GET", row["cover"]["image"])
     assert image.status == 200 and ("Content-Security-Policy", "sandbox") in image.headers
     cleared = world.call("POST", "/admin/api/covers/fix/clear", {"key": KEY}, csrf=csrf)
     assert cleared.status == 204
@@ -212,7 +212,7 @@ def test_the_row_image_works_with_a_site_pin(world: World) -> None:
     drain(world)
     world.pin.change("site", "123456", world.pin.status().revision)
     (row,) = json_of(world.call("GET", "/admin/api/covers?view=fixed"))["rows"]
-    assert world.call("GET", row["image"]).status == 200
+    assert world.call("GET", row["cover"]["image"]).status == 200
 
 
 def test_an_orphaned_fix_can_be_cleared(world: World) -> None:

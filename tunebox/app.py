@@ -183,7 +183,13 @@ def main() -> int:
             retry_delay_s=_knob("TUNEBOX_HEALTH_RETRY_S", RETRY_DELAY_S),
         )
         cover_panel = CoverPanel(
-            fixes, covers, store, cover_files, blobs, CoverSearch(catalogs, accounts.server_key)
+            fixes,
+            covers,
+            store,
+            cover_files,
+            blobs,
+            CoverSearch(catalogs, accounts.server_key),
+            rules=lambda: {i: c.config.rules for i, c in runtime.snapshot.channels.items()},
         )
         admin = Admin(
             accounts,
