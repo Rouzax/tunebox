@@ -389,3 +389,24 @@ def test_details_that_cannot_be_stored_are_only_reported(
     assert store.get_details("https://x/1.jpg") is None
     assert store.prune_details(10.0) == 0 and store.found_covers() == []
     assert [r.getMessage() for r in caplog.records] == ["store_unavailable"]
+
+
+def test_songs_by_an_artist_newest_first_each_song_once(tmp_path: Path) -> None:
+    store = Store(tmp_path / "tunebox.db")
+    store.record_heard(
+        "owr",
+        [
+            make_track("HALO, DUBVISION", "Live Again", 1_000),
+            make_track("ARMIN VAN BUUREN, HALŌ", "Magical", 3_000),
+            make_track("THE HALO EFFECT", "Shadowminds", 4_000),
+            make_track("", "Halo", 5_000),
+        ],
+    )
+    store.record_heard("anthems", [make_track("HALO, DUBVISION", "Live Again", 2_000)])
+    found = store.songs_by("Halo")
+    assert [(s.artists, s.title) for s in found] == [
+        (("ARMIN VAN BUUREN", "HALŌ"), "Magical"),
+        (("HALO", "DUBVISION"), "Live Again"),
+    ]
+    assert found[1].key == "halo dubvision|live again"
+    assert store.songs_by("...") == []
