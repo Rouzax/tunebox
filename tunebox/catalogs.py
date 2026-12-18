@@ -42,6 +42,8 @@ DETAILS_ASKED = 25
 OFFERS_ASKED = 12
 # Asked of Deezer's artist search; duplicate profiles share a name.
 ARTISTS_ASKED = 25
+# Other songs of an artist looked up to tell profiles of one name apart.
+NAMESAKE_SONGS = 3
 # One whole catalogue call (connect, answer and body), not one socket
 # operation: a host that trickles its answer is cut off here.
 CALL_DEADLINE_S = 10.0
@@ -159,8 +161,11 @@ class Catalogs:
         itunes_interval: float = ITUNES_INTERVAL,
         deezer: str = DEEZER,
         itunes: str = ITUNES,
+        songs_by: Callable[[str], list[Track]] = lambda _artist: [],
     ) -> None:
+        """songs_by gives the songs heard by an artist, newest first."""
         self._get = http_get
+        self._songs_by = songs_by
         self._deezer_api = deezer
         self._itunes_api = itunes
         self._deezer = Throttle(deezer_interval)
@@ -175,7 +180,7 @@ class Catalogs:
             # Last, so a looser comparison never replaces a cover the strict
             # one finds in either catalogue.
             or _album(self._deezer_loose_match(track, search))
-            or self._artist_photo(track.artists, failures, {})
+            or self._artist_photo(track.artists, track, None, search, {})
         )
         if found is None and failures:
             raise SearchError("; ".join(failures))
@@ -185,8 +190,8 @@ class Catalogs:
         """The artists' photo alone, shown beside a song's own cover. The
         song's own Deezer entry names its artist, which a name search cannot
         tell apart from others of the same name (Deezer has several Rafaels,
-        and "Rafa'EL" reads as "rafael" too); the name search is for a song
-        Deezer does not have."""
+        and "Rafa'EL" reads as "rafael" too); the name search is for an
+        artist that entry does not name."""
         failures: list[str] = []
         # Each artist's release covers, asked once per search: a refused song
         # picture leads to the name search, which often finds the same artist.
@@ -201,9 +206,9 @@ class Catalogs:
         rest = [name for name in search_names(track.artists) if name != lead_artist(first)]
         found = (
             self._billed_photo([lead_artist(first)], track, song, search, releases)
-            or self._artist_photo([first], failures, releases)
+            or self._artist_photo([first], track, song, search, releases)
             or self._billed_photo(rest, track, song, search, releases)
-            or self._artist_photo(others, failures, releases)
+            or self._artist_photo(others, track, song, search, releases)
         )
         if found is None and failures:
             raise SearchError("; ".join(failures))
@@ -500,25 +505,39 @@ class Catalogs:
     def _artist_photo(
         self,
         names: Sequence[str],
-        failures: list[str],
+        track: Track,
+        song: Candidate | None,
+        search: _DeezerSearch,
         releases: dict[str, frozenset[str] | None],
     ) -> Found | None:
+        """The photo of the first of these names with a profile of its own.
+        song is the track's Deezer entry, where there is one."""
+        failures = search.failures
         for name in names:
             if not norm(name):
                 continue  # nothing to compare: any name in another script would "match"
             url = f"{self._deezer_api}/search/artist?" + urllib.parse.urlencode(
                 {"q": name, "limit": ARTISTS_ASKED}
             )
-            # Deezer keeps duplicate profiles under one name; a small one often
-            # has an album cover for its picture and may be listed first. The
-            # profile with the most fans is the artist's own, among those
-            # named as written, then among those only spaced or punctuated
-            # otherwise ("BLONDISH" for "Blond:ish").
-            profiles = [
+            named = [
                 item
                 for item in _items(self._json(url, self._deezer, failures), "data")
                 if _unspaced(_text(item, "name")) == _unspaced(name)
-                and _real_picture(_text(item, "picture_xl"))
+            ]
+            # Profiles of one name are mostly different artists, so one that a
+            # song of this artist names is the only right one, even when it
+            # has no photo.
+            own = self._profiles_of(name, track, song, search)
+            if not own and len(named) > 1:
+                own = self._profiles_by_other_songs(name, track, failures)
+            # Where no song tells, the profile with the most fans: a small one
+            # often has an album cover for its picture and may be listed
+            # first. Those named as written come before those only spaced or
+            # punctuated otherwise ("BLONDISH" for "Blond:ish").
+            profiles = [
+                item
+                for item in named
+                if _real_picture(_text(item, "picture_xl")) and (not own or _id(item, "id") in own)
             ]
             best = max(
                 profiles,
@@ -531,6 +550,27 @@ class Catalogs:
             ):
                 return Found(picture, "artist", f"deezer artist: {_text(best, 'name')}")
         return None
+
+    @staticmethod
+    def _profiles_of(
+        name: str, track: Track, song: Candidate | None, search: _DeezerSearch
+    ) -> set[str]:
+        """The ids of the artists of this name that the song names."""
+        if song is None:
+            return set()
+        billed = search.billed(song, track.title)
+        return {a.artist_id for a in billed if a.artist_id and same_artist(name, a.artist)}
+
+    def _profiles_by_other_songs(self, name: str, track: Track, failures: list[str]) -> set[str]:
+        """The same from the first of the artist's other songs heard here
+        that Deezer has."""
+        others = [other for other in self._songs_by(name) if other.key != track.key]
+        for other in others[:NAMESAKE_SONGS]:
+            search = _DeezerSearch(self, failures)
+            song = self._deezer_match(other, search)
+            if own := self._profiles_of(name, other, song, search):
+                return own
+        return set()
 
     def _not_a_release(
         self,

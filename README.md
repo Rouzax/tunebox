@@ -65,7 +65,9 @@ Behind the player:
   a cover with no photo behind it does not turn. The photo is of the
   first-named artist that has one, whether the station joins names with
   a comma or with "&". Deezer gives some artists one of their release
-  covers as their picture; tunebox counts that as no photo.
+  covers as their picture; tunebox counts that as no photo. When Deezer
+  has several artists of one name, the song itself, or another song by
+  the artist that tunebox heard, tells which one is meant.
   tunebox downloads each cover and photo once and serves it itself, so
   listeners' browsers never contact Deezer or iTunes.
 - **Tidy titles.** Station jingles and voice-overs are recognised and not

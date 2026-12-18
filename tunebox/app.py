@@ -48,7 +48,7 @@ from tunebox.streamcheck import (
     StreamChecks,
     guarded_feed,
 )
-from tunebox.tracks import Rules
+from tunebox.tracks import Rules, Track
 from tunebox.usage import Usage
 from tunebox.usagecore import FLUSH_S
 
@@ -131,7 +131,7 @@ def main() -> int:
     cover_files = CoverFiles(config.server.data_dir / "covers", free=free_space)
     # One instance for the worker and the panel: a panel search takes its
     # turn in the same throttles.
-    catalogs = _catalogs(guard)
+    catalogs = _catalogs(guard, store.songs_by)
     covers = CoverService(
         store,
         catalogs.find,
@@ -308,7 +308,7 @@ class StopSignal:
             time.sleep(poll_s)
 
 
-def _catalogs(guard: Guard) -> Catalogs:
+def _catalogs(guard: Guard, songs_by: Callable[[str], list[Track]]) -> Catalogs:
     """Catalogue calls go through the guard, which ends each one within
     CALL_DEADLINE_S. TUNEBOX_CATALOGS points Deezer and iTunes at one local
     server instead: a knob for the admin browser check, which has no
@@ -316,9 +316,11 @@ def _catalogs(guard: Guard) -> Catalogs:
     plain client."""
     base = os.environ.get("TUNEBOX_CATALOGS")
     if not base:
-        return Catalogs(lambda url: guard.get(url, deadline_s=CALL_DEADLINE_S))
+        return Catalogs(lambda url: guard.get(url, deadline_s=CALL_DEADLINE_S), songs_by=songs_by)
     event(log, logging.WARNING, "catalogs_overridden", base=base)
-    return Catalogs(http.get, deezer=f"{base}/deezer", itunes=f"{base}/itunes/search")
+    return Catalogs(
+        http.get, deezer=f"{base}/deezer", itunes=f"{base}/itunes/search", songs_by=songs_by
+    )
 
 
 def local_zone() -> tuple[tzinfo, str]:

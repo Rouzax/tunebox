@@ -7,6 +7,7 @@ import pytest
 from tests.fakes import FakeHttp, make_track
 from tunebox.catalogs import Catalogs, Found, Offer, SearchError, Throttle, is_release_cover
 from tunebox.http import HttpError
+from tunebox.tracks import Track
 
 COVER = "https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg"
 ARTIST_PHOTO = "https://cdn-images.dzcdn.net/images/artist/ok/1000x1000.jpg"
@@ -36,8 +37,10 @@ def query(url: str) -> dict[str, str]:
     return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
 
 
-def catalogs(http: FakeHttp) -> Catalogs:
-    return Catalogs(http, deezer_interval=0, itunes_interval=0)
+def catalogs(http: FakeHttp, *heard: Track) -> Catalogs:
+    return Catalogs(
+        http, deezer_interval=0, itunes_interval=0, songs_by=lambda _artist: list(heard)
+    )
 
 
 def test_deezer_hit_on_the_first_query() -> None:
@@ -797,3 +800,63 @@ def test_a_mashup_gets_the_first_artists_photo_not_half_its_cover() -> None:
         make_track("CALVIN HARRIS, ALESSO", "Blame Vs Calling")
     )
     assert found == Found(ARTIST_PHOTO, "artist", "deezer artist: Calvin Harris")
+
+
+def halo(own_picture: str) -> FakeHttp:
+    """Deezer has several artists called Halo. The one with "Live Again" has
+    far fewer fans than the video game, and "Magical" is not on Deezer."""
+    own = {"id": 422708332, "name": "HALŌ", "nb_fan": 58, "picture_xl": own_picture}
+    game = {"id": 217605285, "name": "Halo", "nb_fan": 2253, "picture_xl": dz("artist", EYES)}
+
+    def respond(url: str) -> bytes:
+        if "/artist/422708332/albums" in url:
+            return body({"data": [{"cover_xl": dz("cover", SINGLE)}]})
+        if "/albums" in url:
+            return body({"data": [{"cover_xl": dz("cover", "c" * 32)}]})
+        if "/search/artist" in url:
+            return body({"data": [game, own] if query(url)["q"] == "HALO" else []})
+        if "api.deezer.com/search?" in url and "Live Again" in query(url)["q"]:
+            song = deezer_song("HALŌ", "Live Again", dz("cover", SINGLE), "Live Again")
+            return body({"data": [{**song, "artist": own}]})
+        return body({"data": [], "results": []})
+
+    return FakeHttp(respond)
+
+
+def test_a_refused_artist_picture_is_not_replaced_by_a_namesakes() -> None:
+    http = halo(dz("artist", SINGLE))
+    assert catalogs(http).artist_photo(make_track("HALO", "Live Again")) is None
+
+
+def test_a_namesake_is_told_apart_by_the_artists_other_songs() -> None:
+    http = halo(dz("artist", PORTRAIT))
+    heard = make_track("HALO, DUBVISION", "Live Again")
+    magical = make_track("HALO, ARMIN VAN BUUREN", "Magical")
+    expected = Found(dz("artist", PORTRAIT), "artist", "deezer artist: HALŌ")
+    assert catalogs(http, magical, heard).find(magical) == expected
+    assert catalogs(http, magical, heard).artist_photo(magical) == expected
+
+
+def test_without_other_songs_the_profile_with_the_most_fans_is_taken() -> None:
+    http = halo(dz("artist", PORTRAIT))
+    magical = make_track("HALO", "Magical")
+    expected = Found(dz("artist", EYES), "artist", "deezer artist: Halo")
+    # A song Deezer does not have either tells nothing.
+    assert catalogs(http, make_track("HALO", "Unreleased")).find(magical) == expected
+
+
+def test_one_profile_of_a_name_needs_no_other_songs() -> None:
+    def respond(url: str) -> bytes:
+        if "/search/artist" in url:
+            profile = {"id": 7, "name": "Kotiēr", "picture_xl": dz("artist", PORTRAIT)}
+            return body({"data": [profile]})
+        if "/albums" in url:
+            return body({"data": [{"cover_xl": dz("cover", EYES)}]})
+        return body({"data": [], "results": []})
+
+    def songs_by(_artist: str) -> list[Track]:
+        raise AssertionError("asked for other songs")
+
+    named = Catalogs(FakeHttp(respond), deezer_interval=0, itunes_interval=0, songs_by=songs_by)
+    found = named.find(make_track("KOTIER", "Unreleased ID"))
+    assert found == Found(dz("artist", PORTRAIT), "artist", "deezer artist: Kotiēr")

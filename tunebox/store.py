@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from tunebox.logs import event
-from tunebox.tracks import Kind, Track
+from tunebox.tracks import Kind, Track, norm
 
 log = logging.getLogger(__name__)
 
@@ -653,6 +653,31 @@ class Store:
         artist, artists, title, last_at = cast("tuple[str, str, str, int]", row)
         names = tuple(cast("list[str]", json.loads(artists)))
         return Track("track", artist, names, title, title, None, last_at, key)
+
+    def songs_by(self, artist: str) -> list[Track]:
+        """The heard songs with this artist among theirs, each once, newest
+        first. Empty when they cannot be read."""
+        name = norm(artist)
+        if not name:
+            return []
+        with self._lock:
+            try:
+                rows = self._db.execute(
+                    "SELECT key, artist, artists, title, MAX(last_at) AS last FROM heard"
+                    " WHERE instr(photo_key, ?) GROUP BY key ORDER BY last DESC",
+                    (name,),
+                ).fetchall()
+            except sqlite3.Error as error:
+                self._report(error)
+                return []
+        found: list[Track] = []
+        for key, shown, artists, title, last_at in cast(
+            "list[tuple[str, str, str, str, int]]", rows
+        ):
+            names = tuple(cast("list[str]", json.loads(artists)))
+            if any(norm(one) == name for one in names):
+                found.append(Track("track", shown, names, title, title, None, last_at, key))
+        return found
 
     @property
     def on_disk(self) -> bool:
