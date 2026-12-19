@@ -69,9 +69,11 @@ Behind the player:
   a cover with no photo behind it does not turn. The photo is of the
   first-named artist that has one, whether the station joins names with
   a comma or with "&". Deezer gives some artists one of their release
-  covers as their picture; tunebox counts that as no photo. When Deezer
-  has several artists of one name, the song itself, or another song by
-  the artist that tunebox heard, tells which one is meant.
+  covers as their picture; tunebox uses that only when none of the
+  song's artists has a real photo, and leaves it out beside that same
+  cover. When Deezer has several artists of one name, the song itself,
+  or another song by the artist that tunebox heard, tells which one is
+  meant.
   tunebox downloads each cover and photo once and serves it itself, so
   listeners' browsers never contact Deezer or iTunes.
 - **Tidy titles.** Station jingles and voice-overs are recognised and not
@@ -1400,7 +1402,7 @@ policy that keeps them from running script.
   is a path to the artist's photo when `cover_kind` is `album`: the other
   side of the cover. It is `null` while the photo is looked up or
   downloaded (it can arrive a poll after the song), when Deezer has none
-  (a picture that is one of the artist's release covers counts as none),
+  or only the picture that is the song's cover already,
   and whenever the cover itself is the artist photo.
   **`GET /covers/<file>`** serves the image; browsers may keep it for a
   year, since a changed cover gets a new path. Covers come
