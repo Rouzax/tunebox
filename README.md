@@ -138,14 +138,16 @@ Docker downloads the image `ghcr.io/rouzax/tunebox:latest` and starts it in
 the background. It restarts automatically after a reboot.
 
 `:latest` follows the main branch. To stay on a release instead, put its
-version in `compose.yaml`, for example `ghcr.io/rouzax/tunebox:1.1.0` (that
-exact release) or `ghcr.io/rouzax/tunebox:1.1` (the newest 1.1.x). The
-releases are listed on the project's GitHub Releases page. When the
-player or server has changed since the last release, for example through a
-base image update, the weekly build on Saturday evening (UTC) publishes it as
-the next patch release (1.1.0 is followed by 1.1.1). In other weeks that
-build refreshes the last release's image with the newest Alpine security
-fixes, under the same version.
+version in `compose.yaml`. `ghcr.io/rouzax/tunebox:1.1` is the newest 1.1.x
+and gets fixes each time you pull it. `ghcr.io/rouzax/tunebox:1.1.0` is
+exactly that release: its image is never replaced, so it gets no fixes
+either.
+
+The releases are listed on the project's GitHub Releases page. The weekly
+build on Saturday evening (UTC) publishes the next patch release (1.1.0 is
+followed by 1.1.1) when tunebox, its base image or an Alpine system package
+changed since the last one; the release notes name the updated packages. A
+week without changes has no release.
 
 ## Check that it works
 
