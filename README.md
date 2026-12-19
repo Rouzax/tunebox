@@ -54,7 +54,11 @@ Behind the player:
   compilation or radio show, whose cover shows that rather than the song.
   An album that belongs to another artist, such as a DJ's mix or a
   various-artists album, counts as a compilation even when its title does
-  not say so. When neither has it under the station's spelling, tunebox
+  not say so; when Deezer has only a compilation, tunebox takes the
+  song's own release from iTunes if there is one. Otherwise it looks for
+  the same recording under another title: by the same artist, equally
+  long, with a similar title ("Sexy Chick" was released as "Sexy
+  Bitch"). When neither has it under the station's spelling, tunebox
   compares once more and looks past small differences: "And" for "&", a
   typo, a missing accent. A mashup of several songs gets no cover, as
   that would show only one of them. When no song cover exists it shows a

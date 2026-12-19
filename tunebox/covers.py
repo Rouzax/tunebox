@@ -54,10 +54,10 @@ HISTORY = 1
 PHOTO = 2
 # Songs looked up again because the rules changed wait for everything else.
 RECHECK = 3
-# When the matching rules last changed (2026-11-07 UTC): a song's cover
+# When the matching rules last changed (2026-12-19 UTC): a song's cover
 # decided before then, under rules that let a DJ mix or compilation cover
 # win, is searched again once; the old cover shows until the new one is in.
-MATCH_RULES_SINCE = 1794009600.0
+MATCH_RULES_SINCE = 1797674134.0
 # When the second, looser comparison went live (2026-12-17 11:45 UTC): a song settled
 # before then with an artist photo or nothing is searched again once. Covers
 # found by then stay: that comparison runs only where the strict one fails.

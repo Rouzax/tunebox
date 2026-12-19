@@ -6,10 +6,12 @@ from tests.fakes import fixture_rows, make_track
 from tunebox.matching import (
     OWNER_CHECKS,
     Candidate,
+    another_version,
     artists_match,
     best_match,
     compiled,
     lead_artist,
+    same_recording,
     search_names,
     searchable,
     titles_match,
@@ -320,3 +322,40 @@ def test_an_album_named_after_the_song_needs_no_lookup() -> None:
             ("FISHER",), "Stay", [Candidate("Fisher", "Stay", cover("x"), album)], owner
         )
         assert found is not None
+
+
+@pytest.mark.parametrize(
+    ("title", "seconds", "artist_id", "same"),
+    [
+        ("Sexy Bitch (feat. Akon)", 195, "542", True),  # the title before radio
+        ("Sexy Bitch (feat. Akon) (Extended)", 245, "542", False),  # another version
+        ("Sexy Bitch (feat. Akon)", 195, "7", False),  # another artist
+        ("Where Them Girls At (feat. Nicki Minaj)", 194, "542", False),  # only as long
+        ("Sexy Bitch (feat. Akon)", 0, "542", False),  # length unknown
+    ],
+)
+def test_one_recording_under_two_titles(
+    title: str, seconds: int, artist_id: str, same: bool
+) -> None:
+    song = Candidate("David Guetta", "Sexy Chick (feat. Akon)", "x", artist_id="542", seconds=194)
+    other = Candidate("David Guetta", title, "y", artist_id=artist_id, seconds=seconds)
+    assert same_recording(song, other) is same
+
+
+def test_recordings_of_unknown_length_or_artist_are_not_compared() -> None:
+    song = Candidate("David Guetta", "Sexy Chick", "x")
+    assert not same_recording(song, song)
+
+
+@pytest.mark.parametrize(
+    ("wanted", "found", "other"),
+    [
+        ("Sleigh Ride", "Sleigh Ride (Sped Up)", True),
+        ("Sleigh Ride", "Sleigh Ride", False),
+        ("Dreams", "Dreams (feat. Stevie Nicks)", False),
+        ("Dreams", "Dreams (feat. Stevie Nicks) [Album Mix]", True),
+        ("My Head Is A Jungle (MK Remix)", "My Head Is a Jungle (Area10 MK Remix)", False),
+    ],
+)
+def test_a_version_the_station_does_not_name(wanted: str, found: str, other: bool) -> None:
+    assert another_version(wanted, found) is other

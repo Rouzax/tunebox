@@ -27,6 +27,8 @@ _COMPILED = re.compile(
 # Albums one search may look up to learn whose they are; each is a catalogue
 # call, and the ranking rarely needs more than the first two.
 OWNER_CHECKS = 3
+# Releases of one recording differ by the silence around it.
+SAME_LENGTH_S = 2
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,8 @@ class Candidate:
     album_artist: str = ""
     album_id: str = ""
     song_id: str = ""
+    # Playing time; 0 where the catalogue does not say.
+    seconds: int = 0
 
 
 def base_title(title: str) -> str:
@@ -168,6 +172,29 @@ def pick(
             return top
         acceptable[acceptable.index(top)] = replace(top, album_artist=album_artist)
     return None
+
+
+def another_version(wanted: str, found: str) -> bool:
+    """Whether found names a version ("(Sped Up)", "(2026 Remake)") where
+    the station names none, so plays the song itself."""
+    if _VERSION_LABELS.search(wanted):
+        return False
+    return any(not norm(label).startswith("feat") for label in _VERSION_LABELS.findall(found))
+
+
+def same_recording(song: Candidate, other: Candidate) -> bool:
+    """Whether two entries of one catalogue are the same recording, though
+    released under another title: by the same artist, equally long, and with
+    at least half of all the words in their titles in common ("Sexy Chick
+    (feat. Akon)" is the radio title of "Sexy Bitch (feat. Akon)")."""
+    if not song.artist_id or song.artist_id != other.artist_id:
+        return False
+    if not song.seconds or not other.seconds:
+        return False
+    if abs(song.seconds - other.seconds) > SAME_LENGTH_S:
+        return False
+    words, others = (set(norm(c.title).split()) - {"feat"} for c in (song, other))
+    return 2 * len(words & others) >= len(words | others) > 0
 
 
 def searchable(track: Track) -> bool:

@@ -860,3 +860,96 @@ def test_one_profile_of_a_name_needs_no_other_songs() -> None:
     named = Catalogs(FakeHttp(respond), deezer_interval=0, itunes_interval=0, songs_by=songs_by)
     found = named.find(make_track("KOTIER", "Unreleased ID"))
     assert found == Found(dz("artist", PORTRAIT), "artist", "deezer artist: Kotiēr")
+
+
+def on_a_compilation(itunes: list[dict[str, object]]) -> FakeHttp:
+    """Deezer has the song on a compilation only."""
+
+    def respond(url: str) -> bytes:
+        if "itunes.apple.com" in url:
+            return body({"results": itunes})
+        if "/album/5" in url:
+            return body({"cover_xl": COVER, "artist": {"name": "Various Artists"}})
+        if "api.deezer.com/search?" in url:
+            song = deezer_song("Nervo", "You're Gonna Love Again", COVER, "House Party", 5)
+            return body({"data": [song]})
+        return body({"data": []})
+
+    return FakeHttp(respond)
+
+
+ART = "https://is1-ssl.mzstatic.com/image/thumb/x/{}.jpg/100x100bb.jpg"
+
+
+def test_the_songs_own_release_on_itunes_wins_over_a_compilation_on_deezer() -> None:
+    title = "You're Gonna Love Again"
+    mix = {**itunes_song("NERVO", title, ART.format("mix")), "collectionName": "Club Hits"}
+    own = {**itunes_song("NERVO", title, ART.format("own")), "collectionName": "Collateral"}
+    found = catalogs(on_a_compilation([mix, own])).find(make_track("NERVO", title))
+    url = ART.format("own").replace("100x100bb", "1000x1000bb")
+    assert found == Found(url, "album", "itunes: NERVO - You're Gonna Love Again")
+
+
+@pytest.mark.parametrize("album", [None, "Club Hits"])
+def test_a_compilation_on_deezer_stays_without_an_own_release(album: str | None) -> None:
+    title = "You're Gonna Love Again"
+    mix = {**itunes_song("NERVO", title, ART.format("mix")), "collectionName": album}
+    http = on_a_compilation([mix] if album else [])
+    found = catalogs(http).find(make_track("NERVO", title))
+    assert found == Found(COVER, "album", "deezer: Nervo - You're Gonna Love Again")
+
+
+def test_an_own_release_under_a_later_itunes_search_wins_over_a_compilation() -> None:
+    def respond(url: str) -> bytes:
+        if "itunes.apple.com" in url:
+            full = "Remix" in query(url)["term"]
+            song = itunes_song("NERVO", "Revolution", ART.format("mix" if full else "own"))
+            return body({"results": [{**song, "collectionName": "Club Hits" if full else "EP"}]})
+        return body({"data": []})
+
+    found = catalogs(FakeHttp(respond)).find(make_track("NERVO", "Revolution (Vocal Remix)"))
+    assert found is not None and "/own.jpg/" in found.url
+
+
+def sexy_chick(top: list[dict[str, object]]) -> FakeHttp:
+    """Deezer has the radio title on a compilation only; the single has the
+    title it was released under."""
+    guetta = {"id": 542, "name": "David Guetta"}
+
+    def respond(url: str) -> bytes:
+        if "/artist/542/top" in url:
+            return body({"data": [{**song, "artist": guetta} for song in top]})
+        if "/album/5" in url:
+            return body({"cover_xl": COVER, "artist": {"name": "Various Artists"}})
+        if "/album/" in url:
+            return body({"cover_xl": COVER, "artist": {"name": "David Guetta"}})
+        if "api.deezer.com/search?" in url:
+            song = deezer_song("David Guetta", "Sexy Chick (feat. Akon)", COVER, "Chart Album", 5)
+            return body({"data": [{**song, "artist": guetta, "duration": 194}]})
+        return body({"data": [], "results": []})
+
+    return FakeHttp(respond)
+
+
+def test_a_song_on_a_compilation_gets_the_same_recordings_own_release() -> None:
+    mix = deezer_song("", "Sexy Bitch (feat. Akon)", dz("cover", EYES), "Party", 5)
+    own = deezer_song("", "Sexy Bitch (feat. Akon)", dz("cover", SINGLE), "One More Love", 6)
+    http = sexy_chick([{**mix, "duration": 194}, {**own, "duration": 195}])
+    found = catalogs(http).find(make_track("DAVID GUETTA", "Sexy Chick (ID Remix)"))
+    expected = "deezer: David Guetta - Sexy Bitch (feat. Akon)"
+    assert found == Found(dz("cover", SINGLE), "album", expected)
+
+
+def test_a_compilation_stays_when_no_own_release_has_the_recording() -> None:
+    other = deezer_song("", "Flames", dz("cover", SINGLE), "Flames", 6)
+    http = sexy_chick([{**other, "duration": 194}])
+    found = catalogs(http).find(make_track("DAVID GUETTA", "Sexy Chick (ID Remix)"))
+    assert found == Found(COVER, "album", "deezer: David Guetta - Sexy Chick (feat. Akon)")
+
+
+def test_a_remake_on_itunes_does_not_replace_a_compilation() -> None:
+    title = "You're Gonna Love Again"
+    remake = itunes_song("NERVO", f"{title} (Sped Up)", ART.format("remake"))
+    http = on_a_compilation([{**remake, "collectionName": "Sped Up - Single"}])
+    found = catalogs(http).find(make_track("NERVO", title))
+    assert found == Found(COVER, "album", "deezer: Nervo - You're Gonna Love Again")
