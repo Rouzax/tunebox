@@ -18,9 +18,13 @@ from tunebox.logs import event
 from tunebox.loosematch import loose_match, mashup, queries, same_artist
 from tunebox.matching import (
     Candidate,
+    another_version,
     base_title,
     best_match,
+    compiled,
     lead_artist,
+    pick,
+    same_recording,
     search_names,
     titles_match,
 )
@@ -40,6 +44,8 @@ RELEASES_CHECKED = 100
 DETAILS_ASKED = 25
 # Asked of a catalogue per panel search; coversearch.OFFERS caps the total.
 OFFERS_ASKED = 12
+# An artist's most played songs compared for another title of one recording.
+TOP_ASKED = 100
 # Asked of Deezer's artist search; duplicate profiles share a name.
 ARTISTS_ASKED = 25
 # Other songs of an artist looked up to tell profiles of one name apart.
@@ -174,9 +180,23 @@ class Catalogs:
     def find(self, track: Track) -> Found | None:
         failures: list[str] = []
         search = _DeezerSearch(self, failures)
+        song, source = self._deezer_match(track, search), "deezer"
+        if song is None or compiled(song):
+            # iTunes often has the song's own release where Deezer has it
+            # only on a compilation. Else the artist may have released the
+            # same recording under another title; with neither, the
+            # compilation's cover stays.
+            other = self._itunes_match(track, failures)
+            if song is None or (
+                other is not None
+                and not compiled(other)
+                and not another_version(track.title, other.title)
+            ):
+                song, source = other, "itunes"
+            else:
+                song = self._own_recording(song, search) or song
         found = (
-            _album(self._deezer_match(track, search))
-            or self._itunes_song(track, failures)
+            _album(song, source)
             # Last, so a looser comparison never replaces a cover the strict
             # one finds in either catalogue.
             or _album(self._deezer_loose_match(track, search))
@@ -460,6 +480,23 @@ class Catalogs:
 
     def deezer_songs(self, query: str, failures: list[str]) -> list[Candidate]:
         url = f"{self._deezer_api}/search?" + urllib.parse.urlencode({"q": query, "limit": 10})
+        return self._deezer_entries(url, failures)
+
+    def _own_recording(self, song: Candidate, search: _DeezerSearch) -> Candidate | None:
+        """The recording on a release of its own, among the artist's most
+        played songs."""
+        if not song.artist_id:
+            return None
+        url = f"{self._deezer_api}/artist/{song.artist_id}/top?limit={TOP_ASKED}"
+        same = [
+            other
+            for other in self._deezer_entries(url, search.failures)
+            if other.image and same_recording(song, other)
+        ]
+        found = pick(same, lambda other: (compiled(other),), search.owner)
+        return found if found is not None and not compiled(found) else None
+
+    def _deezer_entries(self, url: str, failures: list[str]) -> list[Candidate]:
         return [
             Candidate(
                 _text(i, "artist", "name"),
@@ -470,11 +507,14 @@ class Catalogs:
                 _id(i, "artist", "id"),
                 album_id=_id(i, "album", "id"),
                 song_id=_id(i, "id"),
+                seconds=_seconds(i),
             )
             for i in _items(self._json(url, self._deezer, failures), "data")
         ]
 
-    def _itunes_song(self, track: Track, failures: list[str]) -> Found | None:
+    def _itunes_match(self, track: Track, failures: list[str]) -> Candidate | None:
+        """The song's own release from the first search that has one, else
+        the first compilation with the song."""
         names = search_names(track.artists)
         first, base = track.artists[0], base_title(track.title)
         # The first-named artist first, as on Deezer; the full name stays as
@@ -484,6 +524,7 @@ class Catalogs:
             for name in dict.fromkeys((lead_artist(first), first))
             for title in dict.fromkeys((track.title, base))
         ]
+        compilation: Candidate | None = None
         for term in terms:
             params = {"term": term, "media": "music", "entity": "song", "limit": 10}
             url = f"{self._itunes_api}?" + urllib.parse.urlencode(params)
@@ -498,9 +539,11 @@ class Catalogs:
                 )
                 for i in _items(data, "results")
             ]
-            if found := best_match(names, track.title, candidates):
-                return Found(found.image, "album", f"itunes: {found.artist} - {found.title}")
-        return None
+            found = best_match(names, track.title, candidates)
+            if found is not None and not compiled(found):
+                return found
+            compilation = compilation or found
+        return compilation
 
     def _artist_photo(
         self,
@@ -630,10 +673,10 @@ class _DeezerSearch:
         return self._owners[candidate.album_id]
 
 
-def _album(song: Candidate | None) -> Found | None:
+def _album(song: Candidate | None, source: str = "deezer") -> Found | None:
     if song is None:
         return None
-    return Found(song.image, "album", f"deezer: {song.artist} - {song.title}")
+    return Found(song.image, "album", f"{source}: {song.artist} - {song.title}")
 
 
 def _error_code(error: object) -> int | None:
@@ -656,6 +699,11 @@ def _real_picture(picture: str) -> bool:
     # Deezer's grey outline for an artist without a photo comes with an
     # empty image id, or with the md5 of an empty string as its id.
     return bool(picture) and "/artist//" not in picture and f"/{_NO_IMAGE}/" not in picture
+
+
+def _seconds(item: dict[str, Any]) -> int:
+    value = item.get("duration")
+    return value if isinstance(value, int) else 0
 
 
 def _fans(item: dict[str, Any]) -> int:
