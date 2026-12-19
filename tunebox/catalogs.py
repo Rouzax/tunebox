@@ -132,7 +132,7 @@ def _image_id(link: str) -> str | None:
     return found.group(1) if found else None
 
 
-def _same_image(one: str, other: str) -> bool:
+def same_image(one: str, other: str) -> bool:
     found = _image_id(one)
     return found is not None and found == _image_id(other)
 
@@ -202,6 +202,8 @@ class Catalogs:
             or _album(self._deezer_loose_match(track, search))
             or self._artist_photo(track.artists, track, None, search, {})
         )
+        if found is None and not failures:
+            return search.stand_in("")
         if found is None and failures:
             raise SearchError("; ".join(failures))
         return found
@@ -230,6 +232,10 @@ class Catalogs:
             or self._billed_photo(rest, track, song, search, releases)
             or self._artist_photo(others, track, song, search, releases)
         )
+        if found is None and not failures:
+            # A release cover is better than no picture, but every named
+            # artist's portrait goes first.
+            return search.stand_in(song.image if song is not None else "")
         if found is None and failures:
             raise SearchError("; ".join(failures))
         return found
@@ -248,15 +254,15 @@ class Catalogs:
             return None
         for name in names:
             for artist in search.billed(song, track.title):
-                if (
-                    same_artist(name, artist.artist)
-                    and _real_picture(artist.artist_image)
-                    and not _same_image(artist.artist_image, song.image)
-                    and self._not_a_release(
-                        artist.artist_id, artist.artist_image, search.failures, releases
-                    )
+                picture = artist.artist_image
+                if not same_artist(name, artist.artist) or not _real_picture(picture):
+                    continue
+                photo = Found(picture, "artist", f"deezer artist: {artist.artist}")
+                if not same_image(picture, song.image) and self._not_a_release(
+                    artist.artist_id, picture, search.failures, releases
                 ):
-                    return Found(artist.artist_image, "artist", f"deezer artist: {artist.artist}")
+                    return photo
+                search.refused.append(photo)
         return None
 
     def deezer_contributors(self, song: Candidate, failures: list[str]) -> list[Candidate]:
@@ -369,7 +375,7 @@ class Catalogs:
         url = f"{self._deezer_api}/search?{params}"
         for item in _items(self._json(url, self._deezer, failures, left), "data"):
             number = _id(item, "album", "id")
-            if not number or not _same_image(_text(item, "album", "cover_xl"), image):
+            if not number or not same_image(_text(item, "album", "cover_xl"), image):
                 continue
             album = self._json(
                 f"{self._deezer_api}/album/{number}", self._deezer, failures, left, no_data_ok=True
@@ -413,7 +419,7 @@ class Catalogs:
         self, image: str, name: str, failures: list[str], left: Callable[[], float] | None = None
     ) -> Details | None:
         for offer in self.deezer_artists(name, failures, left):
-            if offer.artist_id and _same_image(offer.link, image):
+            if offer.artist_id and same_image(offer.link, image):
                 link = f"https://www.deezer.com/artist/{offer.artist_id}"
                 return Details("deezer", offer.name, None, None, None, None, None, offer.fans, link)
         return None
@@ -587,11 +593,13 @@ class Catalogs:
                 key=lambda item: (norm(_text(item, "name")) == norm(name), _fans(item)),
                 default=None,
             )
-            picture = _text(best, "picture_xl") if best is not None else ""
-            if best is not None and self._not_a_release(
-                _id(best, "id"), picture, failures, releases
-            ):
-                return Found(picture, "artist", f"deezer artist: {_text(best, 'name')}")
+            if best is None:
+                continue
+            picture = _text(best, "picture_xl")
+            photo = Found(picture, "artist", f"deezer artist: {_text(best, 'name')}")
+            if self._not_a_release(_id(best, "id"), picture, failures, releases):
+                return photo
+            search.refused.append(photo)
         return None
 
     @staticmethod
@@ -641,6 +649,8 @@ class _DeezerSearch:
     def __init__(self, catalogs: Catalogs, failures: list[str]) -> None:
         self._catalogs = catalogs
         self.failures = failures
+        # Artist pictures that are release covers, first-named artist first.
+        self.refused: list[Found] = []
         self._songs: dict[str, list[Candidate]] = {}
         self._owners: dict[str, str] = {}
         self._contributors: list[Candidate] | None = None
@@ -660,6 +670,12 @@ class _DeezerSearch:
         yield from self._contributors
         for songs in self._songs.values():
             yield from (other for other in songs if titles_match(title, other.title))
+
+    def stand_in(self, cover: str) -> Found | None:
+        """The release cover to show for want of a photo, where possible one
+        that is not the song's own cover: the player leaves that one out."""
+        others = [photo for photo in self.refused if not same_image(photo.url, cover)]
+        return next(iter(others or self.refused), None)
 
     def owner(self, candidate: Candidate) -> str:
         """Whose album it is ("" when unknown): Deezer's search does not say."""

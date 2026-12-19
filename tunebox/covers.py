@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from tunebox.catalogs import Found, SearchError
+from tunebox.catalogs import Found, SearchError, same_image
 from tunebox.config import BLOB_REF
 from tunebox.coverfiles import MAX_COVER, CleanReport, CoverFiles, SaveResult, name_for, sized
 from tunebox.coverfix import (
@@ -62,9 +62,9 @@ MATCH_RULES_SINCE = 1797674134.0
 # before then with an artist photo or nothing is searched again once. Covers
 # found by then stay: that comparison runs only where the strict one fails.
 UNFOUND_SINCE = 1797507920.0
-# When the photo search learned to read the song's own artists (2026-12-17
-# UTC): an artist without a photo before then is searched again once.
-PHOTOS_SINCE = 1797516398.0
+# When the photo search last learned to find more (2026-12-19 UTC, release
+# covers for want of a photo): an artist without a photo before then is searched again once.
+PHOTOS_SINCE = 1797674770.0
 # What a catalogue said about an image; fans and links go stale slowly.
 DETAILS_KEEP_S = 180 * 86_400.0
 # Decisions held in memory; older ones are read back from the store on demand.
@@ -205,12 +205,23 @@ class CoverService:
 
     def photo(self, track: Track) -> str | None:
         """The local address of the artists' photo, the other side of a
-        song's own cover; None while it is not downloaded or not found."""
+        song's own cover; None while it is not downloaded or not found.
+        Deezer gives some artists a release cover for a picture: it is left
+        out beside that same cover, unless the owner chose it."""
         with self._lock:
             fix = self._fixes.get(track.photo_key)
             automatic = self._known(track.photo_key)
+            options = self._shown(track)
         local = self._local(photo_choices(fix, automatic))
-        return local[0] if local is not None else None
+        if local is None:
+            return None
+        address, photo = local
+        cover = self._local(options)
+        if photo.fix is None and photo.url is not None and cover is not None:
+            beside = cover[1].url
+            if beside is not None and same_image(photo.url, beside):
+                return None
+        return address
 
     def request(self, track: Track, priority: int) -> None:
         """Queues what the track still needs: the fetch of the fixes it may

@@ -594,16 +594,28 @@ def test_a_songs_artist_picture_that_is_its_cover_is_no_photo() -> None:
     assert found == Found(dz("artist", PORTRAIT), "artist", "deezer artist: Kotiēr")
 
 
-def test_a_profile_picture_that_is_a_release_cover_is_no_photo() -> None:
-    respond = kotier(dz("artist", SINGLE), dz("artist", EYES), [SINGLE, EYES])
-    track = make_track("KOTIER", "Smalltown Boy")
-    assert catalogs(FakeHttp(respond)).artist_photo(track) is None
+@pytest.mark.parametrize("song_picture", [SINGLE, EYES])
+def test_a_release_cover_stands_in_for_a_photo(song_picture: str) -> None:
+    # Of two release covers, the one that is not this song's own cover.
+    respond = kotier(dz("artist", song_picture), dz("artist", EYES), [SINGLE, EYES])
+    found = catalogs(FakeHttp(respond)).artist_photo(make_track("KOTIER", "Smalltown Boy"))
+    assert found == Found(dz("artist", EYES), "artist", "deezer artist: Kotiēr")
 
 
-def test_a_songs_artist_picture_from_another_release_is_no_photo() -> None:
-    respond = kotier(dz("artist", EYES), dz("artist", EYES), [SINGLE, EYES])
-    track = make_track("KOTIER", "Smalltown Boy")
-    assert catalogs(FakeHttp(respond)).artist_photo(track) is None
+def test_the_songs_own_cover_stands_in_when_there_is_no_other_picture() -> None:
+    # Their other songs show it; the player leaves it out beside this one.
+    respond = kotier(dz("artist", SINGLE), dz("artist", SINGLE), [SINGLE])
+    found = catalogs(FakeHttp(respond)).artist_photo(make_track("KOTIER", "Smalltown Boy"))
+    assert found == Found(dz("artist", SINGLE), "artist", "deezer artist: Kotiēr")
+
+
+def test_a_second_artists_portrait_wins_over_the_firsts_release_cover() -> None:
+    http = listed(
+        [by("Kotiēr", dz("artist", SINGLE), "Duet") | {"album": {"cover_xl": dz("cover", SINGLE)}}],
+        [("Kotiēr", dz("artist", SINGLE)), ("Nimmo", dz("artist", PORTRAIT))],
+    )
+    found = catalogs(http).artist_photo(make_track("KOTIER & NIMMO", "Duet"))
+    assert found == Found(dz("artist", PORTRAIT), "artist", "deezer artist: Nimmo")
 
 
 def test_a_real_photo_is_kept_after_the_release_check() -> None:
@@ -620,9 +632,7 @@ def test_an_unanswered_release_check_is_a_failure_not_a_miss() -> None:
         catalogs(FakeHttp(respond)).artist_photo(make_track("KOTIER", "Smalltown Boy"))
 
 
-def test_a_cover_search_falls_back_to_a_real_photo_only() -> None:
-    # No song found anywhere: find() shows the artist's photo, never a cover
-    # standing in for one.
+def test_a_song_found_nowhere_shows_the_release_cover_of_its_artist() -> None:
     def respond(url: str) -> bytes:
         if "/artist/97185152/albums" in url:
             return body({"data": [{"cover_xl": dz("cover", EYES)}]})
@@ -631,7 +641,8 @@ def test_a_cover_search_falls_back_to_a_real_photo_only() -> None:
             return body({"data": [profile]})
         return body({"data": [], "results": []})
 
-    assert catalogs(FakeHttp(respond)).find(make_track("KOTIER", "Unreleased ID")) is None
+    found = catalogs(FakeHttp(respond)).find(make_track("KOTIER", "Unreleased ID"))
+    assert found == Found(dz("artist", EYES), "artist", "deezer artist: Kotiēr")
 
 
 def test_an_artists_releases_are_asked_once_per_search() -> None:
@@ -824,8 +835,8 @@ def halo(own_picture: str) -> FakeHttp:
 
 
 def test_a_refused_artist_picture_is_not_replaced_by_a_namesakes() -> None:
-    http = halo(dz("artist", SINGLE))
-    assert catalogs(http).artist_photo(make_track("HALO", "Live Again")) is None
+    found = catalogs(halo(dz("artist", SINGLE))).artist_photo(make_track("HALO", "Live Again"))
+    assert found == Found(dz("artist", SINGLE), "artist", "deezer artist: HALŌ")
 
 
 def test_a_namesake_is_told_apart_by_the_artists_other_songs() -> None:

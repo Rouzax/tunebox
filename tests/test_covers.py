@@ -1466,3 +1466,31 @@ def test_a_photo_missed_under_older_rules_is_searched_again_once(tmp_path: Path)
     assert len(photos.calls) == 1
     found = store.get_cover(track.photo_key)
     assert found is not None and found.url == URL2
+
+
+# One picture, which Deezer serves as a release cover and as the artist's.
+TWICE = "39c148c6d5817f97826166b4728dcafe"
+
+
+def pictured_twice(fixes: FakeFixes | None = None) -> CoverService:
+    link = "https://cdn-images.dzcdn.net/images/{}/" + TWICE + "/1000x1000-000000-80-0-0.jpg"
+    song = Found(link.format("cover"), "album", "deezer: Fisher - Stay")
+    photo = Found(link.format("artist"), "artist", "deezer artist: Fisher")
+    covers = service(Finder(song), [0.0], photos=Finder(photo), fixes=fixes)
+    for _ in range(2):
+        covers.request(SONG, NOW)
+        drain(covers)
+    return covers
+
+
+def test_a_photo_that_is_the_cover_shown_is_left_out() -> None:
+    covers = pictured_twice()
+    assert covers.lookup(SONG) is not None
+    assert covers.photo(SONG) is None
+
+
+def test_the_same_photo_shows_behind_another_cover() -> None:
+    covers = pictured_twice(FakeFixes(cover_fix(SONG.key, FIX_URL)))
+    cover, photo = covers.lookup(SONG), covers.photo(SONG)
+    assert cover is not None and name_for(FIX_URL) in cover.url
+    assert photo is not None and photo != cover.url
