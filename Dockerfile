@@ -1,7 +1,7 @@
 # Pinned by digest; Dependabot proposes new digests. The Python version
 # follows the one CI tests on (pyproject.toml), so a version change is a
 # reviewed change, never an automatic one.
-FROM python:3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+FROM python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
 
 # Alpine fixes published after the base image was built, so a scheduled
 # rebuild picks them up without a new digest. tunebox uses the standard
